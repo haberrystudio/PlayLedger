@@ -27,6 +27,8 @@ export async function centerSignIn(_previous: string, form: FormData) {
     maxAge: number;
     membershipActive?: boolean;
     subscriptionStatus?: string;
+    maxCenters?: number;
+    admin?: { role?: string };
   };
   try {
     const response = await centerAdminRequest("login", {
@@ -52,6 +54,12 @@ export async function centerSignIn(_previous: string, form: FormData) {
 
   if (session.membershipActive === false || session.subscriptionStatus === "unpurchased") {
     redirect("/center-admin/purchase");
+  }
+  if (session.admin?.role && session.admin.role !== "center_admin") {
+    redirect("/center-admin/staff");
+  }
+  if ((session.maxCenters ?? 1) > 1) {
+    redirect("/center-admin/owner");
   }
   redirect("/center-admin");
 }
@@ -197,13 +205,19 @@ export async function verifyRegisterOtpAction(data: {
   redirect("/center-admin/purchase");
 }
 
-export async function createPurchaseOrderAction(): Promise<
+export async function createPurchaseOrderAction(
+  planKey: "single" | "owner" = "single"
+): Promise<
   | {
       ok: true;
       keyId: string;
       orderId: string;
       amountPaise: number;
       currency: string;
+      planKey: "single" | "owner";
+      planName: string;
+      maxCenters: number;
+      totalAmountDisplay: string;
       centerName: string;
       adminName: string;
       adminEmail: string;
@@ -219,7 +233,9 @@ export async function createPurchaseOrderAction(): Promise<
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
         },
+        body: JSON.stringify({ planKey }),
       },
       20_000
     );
@@ -233,6 +249,10 @@ export async function createPurchaseOrderAction(): Promise<
       orderId: string;
       amountPaise: number;
       currency: string;
+      planKey: "single" | "owner";
+      planName: string;
+      maxCenters: number;
+      totalAmountDisplay: string;
       centerName: string;
       adminName: string;
       adminEmail: string;
@@ -248,7 +268,7 @@ export async function verifyPurchasePaymentAction(data: {
   razorpay_order_id: string;
   razorpay_payment_id: string;
   razorpay_signature: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; planName?: string } | { ok: false; error: string }> {
   try {
     const token = await requireCenterToken();
     const response = await centerAdminRequest(
@@ -268,12 +288,110 @@ export async function verifyPurchasePaymentAction(data: {
       const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
       return { ok: false, error: msg || "Payment verification failed." };
     }
+    const body = (await response.json()) as { planName?: string };
     revalidatePath("/center-admin");
     revalidatePath("/center-admin/purchase");
-    return { ok: true };
+    return { ok: true, planName: body.planName };
   } catch {
     return { ok: false, error: "Could not verify payment with PlayLedger server." };
   }
+}
+
+export async function recordPurchaseFailureAction(data: {
+  orderId?: string;
+  paymentId?: string;
+  code?: string;
+  reason?: string;
+  planName?: string;
+}): Promise<void> {
+  try {
+    const token = await requireCenterToken();
+    await centerAdminRequest(
+      "purchase/record-failure",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(data),
+      },
+      10_000
+    );
+  } catch {
+    // non-fatal audit logging failure
+  }
+}
+
+export async function createBranchCenterAction(data: {
+  name: string;
+  country?: string;
+  state?: string;
+  district?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  openingTime?: string;
+  closingTime?: string;
+  billingRule?: string;
+  taxRatePercent?: number;
+  switchTo?: boolean;
+}) {
+  const token = await requireCenterToken();
+  const res = await centerAdminRequest("centers", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  revalidatePath("/center-admin/owner");
+  return handleResponse(res, "Failed to create branch center");
+}
+
+export async function switchBranchCenterAction(venueId: string) {
+  const token = await requireCenterToken();
+  const res = await centerAdminRequest(`centers/${venueId}/switch`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  revalidatePath("/center-admin/owner");
+  return handleResponse(res, "Failed to switch active center");
+}
+
+export async function createStaffAction(data: {
+  venueId: string;
+  name: string;
+  email: string;
+  password: string;
+  role: "staff" | "manager";
+}) {
+  const token = await requireCenterToken();
+  const res = await centerAdminRequest("staff", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  revalidatePath("/center-admin/owner");
+  return handleResponse(res, "Failed to create staff account");
+}
+
+export async function updateStaffAction(
+  staffId: string,
+  data: {
+    enabled?: boolean;
+    venueId?: string;
+    role?: "staff" | "manager";
+    password?: string;
+    name?: string;
+  }
+) {
+  const token = await requireCenterToken();
+  const res = await centerAdminRequest(`staff/${staffId}`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+  revalidatePath("/center-admin/owner");
+  return handleResponse(res, "Failed to update staff access");
 }
 
 export async function requestForgotPasswordOtpAction(data: {

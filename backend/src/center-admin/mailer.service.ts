@@ -25,6 +25,9 @@ export class MailerService {
     plainText: string;
     expiryMinutes?: number;
   }) {
+    this.logger.log(
+      `[OTP] To: ${params.to} | Code: ${params.otp} | ${params.heading}`,
+    );
     const { user, pass } = this.getCredentials();
     const transporter = nodemailer.createTransport({
       service: 'gmail',

@@ -1,6 +1,5 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { LoginForm } from "./form";
 import { superAdminRequest, sessionCookie } from "../api";
 
@@ -20,20 +19,55 @@ export default async function Login({ searchParams }: PageProps<"/super-admin/lo
   }
 
   const { notice } = await searchParams;
+
   return (
-    <main className="login-shell">
-      <section className="login-card" aria-labelledby="login-title">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">P</span> PlayLedger</div>
-        <h1 id="login-title">Super Admin sign-in</h1>
-        <p className="muted">Use your PlayLedger platform administrator account.</p>
-        {notice === "session" && <p role="status" className="muted">Signed out of this browser. The server could not revoke the previous session.</p>}
-        <LoginForm />
-        <div className="mt-5 pt-4 border-t border-zinc-800/80 flex items-center justify-between text-xs text-zinc-400">
-          <span>Managing a gaming center?</span>
-          <Link href="/center-admin/login" className="text-orange-400 hover:text-orange-300 font-semibold">
-            Center Admin Sign-in →
-          </Link>
+    <main className="relative h-dvh w-full bg-[#fdf6dc] flex items-center justify-center p-4 overflow-hidden">
+      {/* Clean Curved Forest-Green Horizon */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[38%] z-0 overflow-hidden">
+        <svg
+          className="w-full h-full"
+          viewBox="0 0 1440 380"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M0 190 Q720 65 1440 190 L1440 380 L0 380 Z"
+            fill="#07501f"
+          />
+        </svg>
+      </div>
+
+      {/* Centered Forest-Green Login Card */}
+      <section
+        aria-labelledby="login-title"
+        className="relative z-10 w-full max-w-[390px] sm:max-w-[420px] rounded-[20px] bg-[#074d1e] px-7 py-8 sm:px-9 sm:py-10 shadow-[0_26px_65px_rgba(6,38,16,0.42)] text-white"
+      >
+        <div className="flex items-center justify-center gap-1.5 mb-2">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#a2e54b] text-[11px] font-black text-[#063816]">
+            P
+          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#b9e8b8]">
+            PlayLedger Super Admin
+          </span>
         </div>
+
+        <h1
+          id="login-title"
+          className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-white text-center mb-6"
+        >
+          Login
+        </h1>
+
+        {notice === "session" && (
+          <p
+            role="status"
+            className="mb-4 rounded-full bg-white/15 border border-white/25 px-3.5 py-1.5 text-center text-[11px] font-medium text-[#e4f7e5]"
+          >
+            Signed out of this browser. Sign in again to continue.
+          </p>
+        )}
+
+        <LoginForm />
       </section>
     </main>
   );

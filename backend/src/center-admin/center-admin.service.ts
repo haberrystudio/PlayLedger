@@ -14,11 +14,81 @@ import { calculateSessionBilling } from './billing';
 import { MailerService } from './mailer.service';
 
 const sessionSeconds = 12 * 60 * 60;
-const MEMBERSHIP_BASE_INR = 6999;
 const MEMBERSHIP_GST_PERCENT = 18;
-const MEMBERSHIP_BASE_PAISE = MEMBERSHIP_BASE_INR * 100;
-const MEMBERSHIP_GST_PAISE = Math.round((MEMBERSHIP_BASE_PAISE * MEMBERSHIP_GST_PERCENT) / 100);
-const MEMBERSHIP_TOTAL_PAISE = MEMBERSHIP_BASE_PAISE + MEMBERSHIP_GST_PAISE;
+
+type PlanKey = 'single' | 'owner';
+
+function formatInrPaise(paise: number) {
+  return (paise / 100).toLocaleString('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function buildPlanSpec(params: {
+  key: PlanKey;
+  name: string;
+  tagline: string;
+  badge?: string;
+  maxVenues: number;
+  maxStations: number;
+  baseAmountInr: number;
+  features: string[];
+}) {
+  const baseAmountPaise = params.baseAmountInr * 100;
+  const gstAmountPaise = Math.round((baseAmountPaise * MEMBERSHIP_GST_PERCENT) / 100);
+  const totalAmountPaise = baseAmountPaise + gstAmountPaise;
+  return {
+    ...params,
+    gstRatePercent: MEMBERSHIP_GST_PERCENT,
+    baseAmountPaise,
+    gstAmountPaise,
+    totalAmountPaise,
+    gstAmountDisplay: formatInrPaise(gstAmountPaise),
+    totalAmountDisplay: formatInrPaise(totalAmountPaise),
+  };
+}
+
+const MEMBERSHIP_PLANS = {
+  single: buildPlanSpec({
+    key: 'single',
+    name: 'Single Game Center',
+    tagline: 'Everything needed to run 1 gaming lounge',
+    maxVenues: 1,
+    maxStations: 50,
+    baseAmountInr: 5999,
+    features: [
+      'Manage 1 Game Center',
+      'Custom PS5, Pool & Carrom stations',
+      '2D floor plan designer',
+      'Pause-excluded billing slips (INR)',
+    ],
+  }),
+  owner: buildPlanSpec({
+    key: 'owner',
+    name: 'Arena Owner Pass',
+    tagline: 'Owner access for managing multiple game centers',
+    badge: 'Up to 4 Centers',
+    maxVenues: 4,
+    maxStations: 200,
+    baseAmountInr: 11999,
+    features: [
+      'Manage up to 4 Game Centers',
+      'Instant center switcher & creation',
+      '2D floor plan & custom pricing per branch',
+      'Windows Counter sync & priority support',
+    ],
+  }),
+};
+
+function resolveMaxCenters(sub?: { plan?: string | null; features?: string[] | null } | null) {
+  if (!sub) return 1;
+  const plan = (sub.plan || '').toLowerCase();
+  if (plan.includes('owner') || plan.includes('enterprise')) return 4;
+  if (sub.features?.some((f) => f.toLowerCase().includes('4 game centers'))) return 4;
+  return 1;
+}
+
 const dummyPassword = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
 function digest(token: string) {
@@ -130,12 +200,14 @@ export class CenterAdminService {
       admin.organization.subscription?.status ?? admin.organization.status ?? 'unpurchased';
     const membershipActive =
       subscriptionStatus !== 'unpurchased' && admin.organization.status !== 'unpurchased';
+    const maxCenters = resolveMaxCenters(admin.organization.subscription);
 
     return {
       token,
       maxAge: sessionSeconds,
       membershipActive,
       subscriptionStatus,
+      maxCenters,
       admin: {
         id: admin.id,
         name: admin.name,
@@ -474,22 +546,16 @@ export class CenterAdminService {
           ownerName: draft.name,
           ownerEmail: email,
           status: 'unpurchased',
-          subscription: {
-            create: {
-              plan: 'PlayLedger Pro',
-              status: 'unpurchased',
-              maxStations: 50,
-              features: [
-                'Windows Counter',
-                '2D Floor Plan Editor',
-                'Live Session Timers',
-                'Billing Slips',
-                'Offline Sync Outbox',
-              ],
-              priceInr: MEMBERSHIP_BASE_INR,
-              renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+            subscription: {
+              create: {
+                plan: MEMBERSHIP_PLANS.single.name,
+                status: 'unpurchased',
+                maxStations: MEMBERSHIP_PLANS.single.maxStations,
+                features: MEMBERSHIP_PLANS.single.features,
+                priceInr: MEMBERSHIP_PLANS.single.baseAmountInr,
+                renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+              },
             },
-          },
           ownerInvitation: {
             create: {
               email,
@@ -865,6 +931,25 @@ export class CenterAdminService {
     });
     if (!session) throw new UnauthorizedException('Session expired or invalid.');
 
+    if (
+      session.admin.role === 'center_admin' &&
+      session.venueId &&
+      session.venueId !== session.admin.venueId
+    ) {
+      const switchedVenue = await this.prisma.venue.findFirst({
+        where: { id: session.venueId, orgId: session.admin.orgId },
+        include: {
+          organization: {
+            include: { subscription: true },
+          },
+        },
+      });
+      if (switchedVenue) {
+        session.admin.venueId = switchedVenue.id;
+        session.admin.venue = switchedVenue;
+      }
+    }
+
     const subscriptionStatus =
       session.admin.venue?.organization?.subscription?.status ??
       session.admin.venue?.organization?.status ??
@@ -901,45 +986,52 @@ export class CenterAdminService {
     const purchased =
       subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased';
 
+    const plans = [MEMBERSHIP_PLANS.single, MEMBERSHIP_PLANS.owner];
+    const activePlan =
+      resolveMaxCenters(sub) > 1 ? MEMBERSHIP_PLANS.owner : MEMBERSHIP_PLANS.single;
+
     return {
       purchased,
       subscriptionStatus,
       organizationStatus: org.status,
-      plan: sub?.plan || 'PlayLedger Pro',
+      plan: sub?.plan || activePlan.name,
+      maxCenters: resolveMaxCenters(sub),
       centerName: session.admin.venue.name,
       adminName: session.admin.name,
       adminEmail: session.admin.email,
       adminPhone: session.admin.venue.phone ?? null,
-      baseAmountInr: MEMBERSHIP_BASE_INR,
+      baseAmountInr: activePlan.baseAmountInr,
       gstRatePercent: MEMBERSHIP_GST_PERCENT,
-      baseAmountPaise: MEMBERSHIP_BASE_PAISE,
-      gstAmountPaise: MEMBERSHIP_GST_PAISE,
-      totalAmountPaise: MEMBERSHIP_TOTAL_PAISE,
-      gstAmountDisplay: (MEMBERSHIP_GST_PAISE / 100).toLocaleString('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }),
-      totalAmountDisplay: (MEMBERSHIP_TOTAL_PAISE / 100).toLocaleString('en-IN', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      }),
+      baseAmountPaise: activePlan.baseAmountPaise,
+      gstAmountPaise: activePlan.gstAmountPaise,
+      totalAmountPaise: activePlan.totalAmountPaise,
+      gstAmountDisplay: activePlan.gstAmountDisplay,
+      totalAmountDisplay: activePlan.totalAmountDisplay,
+      plans,
       supportEmail: process.env.APP_MAIL?.trim() || 'haberrystudio@gmail.com',
     };
   }
 
-  async createPurchaseOrder(authorization?: string) {
+  async createPurchaseOrder(body: unknown, authorization?: string) {
     const session = await this.verifyAuth(authorization, false);
     const org = session.admin.venue.organization;
     const sub = org.subscription;
     const subscriptionStatus = sub?.status ?? org.status ?? 'unpurchased';
 
     if (subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased') {
-      throw new BadRequestException('Membership is already active for this gaming center.');
+      throw new BadRequestException('Membership is already active for this organization.');
     }
+
+    const input = body as { planKey?: unknown } | null;
+    const rawKey = typeof input?.planKey === 'string' ? input.planKey.trim().toLowerCase() : 'single';
+    if (rawKey !== 'single' && rawKey !== 'owner') {
+      throw new BadRequestException('Please select a valid membership plan (single or owner).');
+    }
+    const selectedPlan = MEMBERSHIP_PLANS[rawKey];
 
     const { keyId, keySecret } = this.getRazorpayCredentials();
     const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-    const receipt = `pl_${session.admin.venueId.slice(0, 8)}_${Date.now().toString(36)}`.slice(
+    const receipt = `pl_${selectedPlan.key}_${session.admin.venueId.slice(0, 6)}_${Date.now().toString(36)}`.slice(
       0,
       40,
     );
@@ -953,7 +1045,7 @@ export class CenterAdminService {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          amount: MEMBERSHIP_TOTAL_PAISE,
+          amount: selectedPlan.totalAmountPaise,
           currency: 'INR',
           receipt,
           notes: {
@@ -961,8 +1053,10 @@ export class CenterAdminService {
             venueId: session.admin.venueId,
             centerName: session.admin.venue.name,
             adminEmail: session.admin.email,
-            plan: 'PlayLedger Pro',
-            baseAmountInr: String(MEMBERSHIP_BASE_INR),
+            planKey: selectedPlan.key,
+            plan: selectedPlan.name,
+            maxVenues: String(selectedPlan.maxVenues),
+            baseAmountInr: String(selectedPlan.baseAmountInr),
             gstPercent: String(MEMBERSHIP_GST_PERCENT),
           },
         }),
@@ -998,7 +1092,13 @@ export class CenterAdminService {
           orgId: session.admin.orgId,
           venueId: session.admin.venueId,
           adminId: session.admin.id,
-          amountPaise: MEMBERSHIP_TOTAL_PAISE,
+          planKey: selectedPlan.key,
+          planName: selectedPlan.name,
+          maxVenues: selectedPlan.maxVenues,
+          maxStations: selectedPlan.maxStations,
+          baseAmountInr: selectedPlan.baseAmountInr,
+          totalAmountDisplay: selectedPlan.totalAmountDisplay,
+          amountPaise: selectedPlan.totalAmountPaise,
         },
         expiresAt,
       },
@@ -1007,8 +1107,12 @@ export class CenterAdminService {
     return {
       keyId,
       orderId: order.id,
-      amountPaise: order.amount ?? MEMBERSHIP_TOTAL_PAISE,
+      amountPaise: order.amount ?? selectedPlan.totalAmountPaise,
       currency: order.currency || 'INR',
+      planKey: selectedPlan.key,
+      planName: selectedPlan.name,
+      maxCenters: selectedPlan.maxVenues,
+      totalAmountDisplay: selectedPlan.totalAmountDisplay,
       centerName: session.admin.venue.name,
       adminName: session.admin.name,
       adminEmail: session.admin.email,
@@ -1069,7 +1173,7 @@ export class CenterAdminService {
     if (!orderRecord) {
       const sub = session.admin.venue.organization.subscription;
       if (sub && sub.status !== 'unpurchased') {
-        return { purchased: true, status: sub.status };
+        return { purchased: true, status: sub.status, planName: sub.plan };
       }
       throw new BadRequestException('Matching Razorpay order record was not found or already used.');
     }
@@ -1077,10 +1181,14 @@ export class CenterAdminService {
     const payload = orderRecord.payload as {
       orgId?: string;
       venueId?: string;
+      planKey?: PlanKey;
     };
     if (payload.orgId !== session.admin.orgId) {
       throw new ForbiddenException('Order belongs to a different gaming center.');
     }
+
+    const planKey: PlanKey = payload.planKey === 'owner' ? 'owner' : 'single';
+    const purchasedPlan = MEMBERSHIP_PLANS[planKey];
 
     const now = new Date();
     const renewsAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
@@ -1097,19 +1205,12 @@ export class CenterAdminService {
       this.prisma.subscription.update({
         where: { orgId: session.admin.orgId },
         data: {
-          plan: 'PlayLedger Pro',
+          plan: purchasedPlan.name,
           status: 'active',
-          maxStations: 50,
-          priceInr: MEMBERSHIP_BASE_INR,
+          maxStations: purchasedPlan.maxStations,
+          priceInr: purchasedPlan.baseAmountInr,
           renewsAt,
-          features: [
-            'Windows Counter',
-            '2D Floor Plan Editor',
-            'Live Session Timers',
-            'Billing Slips',
-            'Offline Sync Outbox',
-            'Priority Support',
-          ],
+          features: [...purchasedPlan.features, 'Windows Counter', 'Offline Sync Outbox'],
         },
       }),
       this.prisma.auditEvent.create({
@@ -1119,7 +1220,7 @@ export class CenterAdminService {
           action: 'center_admin.membership_purchased',
           entityType: 'Organization',
           entityId: session.admin.orgId,
-          details: `Verified Razorpay payment ${paymentId} (Order: ${orderId}) — ₹6,999 + 18% GST (₹8,258.82 total) for "${session.admin.venue.name}".`,
+          details: `Verified Razorpay payment ${paymentId} (Order: ${orderId}) — ${purchasedPlan.name}: ₹${purchasedPlan.baseAmountInr.toLocaleString('en-IN')} + 18% GST (₹${purchasedPlan.totalAmountDisplay} total) for "${session.admin.venue.name}".`,
           reason: 'Self-serve Razorpay membership checkout completed',
         },
       }),
@@ -1128,7 +1229,47 @@ export class CenterAdminService {
     return {
       purchased: true,
       status: 'active',
+      planKey: purchasedPlan.key,
+      planName: purchasedPlan.name,
+      maxCenters: purchasedPlan.maxVenues,
     };
+  }
+
+  async recordPurchaseFailure(body: unknown, authorization?: string) {
+    const session = await this.verifyAuth(authorization, false);
+    const input = body as {
+      orderId?: unknown;
+      paymentId?: unknown;
+      code?: unknown;
+      reason?: unknown;
+      planName?: unknown;
+    } | null;
+
+    const orderId = typeof input?.orderId === 'string' ? input.orderId.trim().slice(0, 80) : '';
+    const paymentId = typeof input?.paymentId === 'string' ? input.paymentId.trim().slice(0, 80) : '';
+    const code = typeof input?.code === 'string' ? input.code.trim().slice(0, 80) : '';
+    const reason =
+      typeof input?.reason === 'string' && input.reason.trim()
+        ? input.reason.trim().slice(0, 300)
+        : 'Payment declined or interrupted';
+    const planName =
+      typeof input?.planName === 'string' && input.planName.trim()
+        ? input.planName.trim().slice(0, 80)
+        : 'Membership';
+
+    await this.prisma.auditEvent.create({
+      data: {
+        actorEmail: session.admin.email,
+        actorRole: 'Center Admin',
+        action: 'center_admin.membership_payment_failed',
+        entityType: 'Organization',
+        entityId: session.admin.orgId,
+        details: `Razorpay checkout failed for "${session.admin.venue.name}" (${planName}): ${reason}${code ? ` [${code}]` : ''}${orderId ? ` (Order: ${orderId})` : ''}${paymentId ? ` (Payment: ${paymentId})` : ''}.`,
+        reason: 'Recorded failed payment attempt on onboarding checkout',
+      },
+    });
+
+    return { recorded: true };
   }
 
   private assertSameCenter(recordVenueId: string | null | undefined, adminVenueId: string) {
@@ -1144,7 +1285,7 @@ export class CenterAdminService {
     const session = await this.verifyAuth(authorization);
     const venueId = session.admin.venueId;
 
-    const [venue, stations, activeSessions, recentSessions, billingSlips, openShift] =
+    const [venue, orgCenters, stations, activeSessions, recentSessions, billingSlips, openShift] =
       await Promise.all([
         this.prisma.venue.findUnique({
           where: { id: venueId },
@@ -1159,6 +1300,18 @@ export class CenterAdminService {
                 },
               },
             },
+          },
+        }),
+        this.prisma.venue.findMany({
+          where: { orgId: session.admin.orgId },
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            district: true,
+            state: true,
+            stationCount: true,
+            status: true,
           },
         }),
         this.prisma.station.findMany({
@@ -1209,6 +1362,7 @@ export class CenterAdminService {
       .filter((s) => s.paymentStatus === 'paid')
       .reduce((sum, s) => sum + s.totalInr, 0);
     const unpaidSlipsCount = billingSlips.filter((s) => s.paymentStatus !== 'paid').length;
+    const maxCenters = resolveMaxCenters(venue.organization?.subscription);
 
     return {
       admin: {
@@ -1220,6 +1374,8 @@ export class CenterAdminService {
         orgId: session.admin.orgId,
       },
       center: venue,
+      centers: orgCenters,
+      maxCenters,
       kpis: {
         totalStations: stations.length,
         readyStations,
@@ -1235,6 +1391,490 @@ export class CenterAdminService {
       recentSessions,
       billingSlips,
       openShift,
+    };
+  }
+
+  async getCenters(authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    const maxCenters = resolveMaxCenters(session.admin.venue.organization.subscription);
+    const centers = await this.prisma.venue.findMany({
+      where: { orgId: session.admin.orgId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        district: true,
+        state: true,
+        country: true,
+        phone: true,
+        stationCount: true,
+        status: true,
+      },
+    });
+    return {
+      activeVenueId: session.admin.venueId,
+      maxCenters,
+      centers,
+    };
+  }
+
+  private assertOwner(session: { admin: { role: string } }) {
+    if (session.admin.role !== 'center_admin') {
+      throw new ForbiddenException('Only the Arena Owner can access this workspace.');
+    }
+  }
+
+  async createCenter(body: unknown, authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+    const maxCenters = resolveMaxCenters(session.admin.venue.organization.subscription);
+    const existingCount = await this.prisma.venue.count({
+      where: { orgId: session.admin.orgId },
+    });
+
+    if (existingCount >= maxCenters) {
+      throw new ForbiddenException(
+        maxCenters === 1
+          ? 'Your Single Game Center membership supports 1 center.'
+          : `Your Arena Owner Pass limit of ${maxCenters} game centers has been reached.`,
+      );
+    }
+
+    const input = body as {
+      name?: unknown;
+      country?: unknown;
+      state?: unknown;
+      district?: unknown;
+      phone?: unknown;
+      email?: unknown;
+      address?: unknown;
+      openingTime?: unknown;
+      closingTime?: unknown;
+      billingRule?: unknown;
+      taxRatePercent?: unknown;
+      switchTo?: unknown;
+    } | null;
+
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    if (!name || name.length > 120) {
+      throw new BadRequestException('Please enter a valid gaming center name.');
+    }
+    const country =
+      typeof input?.country === 'string' && input.country.trim()
+        ? input.country.trim()
+        : session.admin.venue.country || 'India';
+    const state =
+      typeof input?.state === 'string' ? input.state.trim() || null : session.admin.venue.state;
+    const district =
+      typeof input?.district === 'string'
+        ? input.district.trim() || null
+        : session.admin.venue.district;
+    const phone =
+      typeof input?.phone === 'string' ? input.phone.trim() || null : session.admin.venue.phone;
+    const email =
+      typeof input?.email === 'string' && input.email.trim()
+        ? input.email.trim().toLowerCase()
+        : session.admin.email;
+    const explicitAddr =
+      typeof input?.address === 'string' ? input.address.trim() || null : null;
+    const address =
+      explicitAddr || [district, state, country].filter(Boolean).join(', ') || null;
+    const openingTime =
+      typeof input?.openingTime === 'string' && input.openingTime.trim()
+        ? input.openingTime.trim()
+        : '09:00';
+    const closingTime =
+      typeof input?.closingTime === 'string' && input.closingTime.trim()
+        ? input.closingTime.trim()
+        : '23:00';
+    const billingRule =
+      input?.billingRule === 'pro_rata' ? 'pro_rata' : 'slab_30m';
+    const taxRatePercent =
+      typeof input?.taxRatePercent === 'number' &&
+      input.taxRatePercent >= 0 &&
+      input.taxRatePercent <= 28
+        ? Math.round(input.taxRatePercent)
+        : 0;
+    const switchTo = input?.switchTo !== false;
+
+    const venue = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.venue.create({
+        data: {
+          orgId: session.admin.orgId,
+          name,
+          address,
+          country,
+          state,
+          district,
+          phone,
+          email,
+          openingTime,
+          closingTime,
+          currency: 'INR',
+          billingRule,
+          taxRatePercent,
+          status: 'active',
+          openShift: true,
+          stationCount: 0,
+        },
+      });
+
+      await tx.shift.create({
+        data: {
+          venueId: created.id,
+          cashierName: session.admin.name,
+          status: 'open',
+          startingCash: 0,
+          currentCash: 0,
+          totalUpi: 0,
+          totalCard: 0,
+        },
+      });
+
+      if (switchTo) {
+        await tx.centerSession.update({
+          where: { tokenHash: session.tokenHash },
+          data: { venueId: created.id },
+        });
+      }
+
+      await tx.auditEvent.create({
+        data: {
+          actorEmail: session.admin.email,
+          actorRole: 'Center Admin',
+          action: 'center.created_by_owner',
+          entityType: 'Venue',
+          entityId: created.id,
+          details: `Created branch "${name}" (${existingCount + 1}/${maxCenters} centers) under Arena Owner Pass.`,
+          reason: 'Multi-center owner branch creation',
+        },
+      });
+
+      return created;
+    });
+
+    return {
+      created: true,
+      venue,
+    };
+  }
+
+  async switchActiveCenter(venueId: string, authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+    const target = await this.prisma.venue.findUnique({
+      where: { id: venueId },
+      select: { id: true, name: true, orgId: true },
+    });
+
+    if (!target || target.orgId !== session.admin.orgId) {
+      throw new ForbiddenException('Access denied: center belongs to a different organization.');
+    }
+
+    await this.prisma.centerSession.update({
+      where: { tokenHash: session.tokenHash },
+      data: { venueId: target.id },
+    });
+
+    return {
+      switched: true,
+      activeVenueId: target.id,
+      centerName: target.name,
+    };
+  }
+
+  async getOwnerOverview(authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+
+    const org = session.admin.venue.organization;
+    const sub = org.subscription;
+    const maxCenters = resolveMaxCenters(sub);
+
+    const [venues, staffMembers, activeSessions, paidSlips] = await Promise.all([
+      this.prisma.venue.findMany({
+        where: { orgId: session.admin.orgId },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          _count: {
+            select: { stations: true, centerAdmins: true },
+          },
+        },
+      }),
+      this.prisma.centerAdmin.findMany({
+        where: { orgId: session.admin.orgId },
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          enabled: true,
+          venueId: true,
+          createdAt: true,
+          venue: { select: { name: true } },
+        },
+      }),
+      this.prisma.session.groupBy({
+        by: ['venueId'],
+        where: {
+          venue: { orgId: session.admin.orgId },
+          status: { in: ['active', 'paused'] },
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.billingSlip.groupBy({
+        by: ['venueId'],
+        where: {
+          venue: { orgId: session.admin.orgId },
+          paymentStatus: 'paid',
+        },
+        _sum: { totalInr: true },
+      }),
+    ]);
+
+    const activeByVenue = new Map(activeSessions.map((a) => [a.venueId, a._count._all]));
+    const revByVenue = new Map(paidSlips.map((r) => [r.venueId, r._sum.totalInr ?? 0]));
+
+    return {
+      admin: {
+        id: session.admin.id,
+        name: session.admin.name,
+        email: session.admin.email,
+        role: session.admin.role,
+        activeVenueId: session.admin.venueId,
+      },
+      organization: {
+        id: org.id,
+        name: org.name,
+        status: org.status,
+      },
+      plan: sub?.plan || 'Arena Owner Pass',
+      maxCenters,
+      centers: venues.map((v) => ({
+        id: v.id,
+        name: v.name,
+        country: v.country,
+        state: v.state,
+        district: v.district,
+        address: v.address,
+        phone: v.phone,
+        email: v.email,
+        openingTime: v.openingTime,
+        closingTime: v.closingTime,
+        billingRule: v.billingRule,
+        taxRatePercent: v.taxRatePercent,
+        status: v.status,
+        stationCount: v._count.stations,
+        staffCount: v._count.centerAdmins,
+        activeSessionCount: activeByVenue.get(v.id) ?? 0,
+        revenueInr: revByVenue.get(v.id) ?? 0,
+      })),
+      staff: staffMembers.map((s) => ({
+        id: s.id,
+        name: s.name,
+        email: s.email,
+        role: s.role,
+        enabled: s.enabled,
+        venueId: s.venueId,
+        venueName: s.venue.name,
+        createdAt: s.createdAt,
+      })),
+    };
+  }
+
+  async getStaff(authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+    const list = await this.prisma.centerAdmin.findMany({
+      where: { orgId: session.admin.orgId },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        enabled: true,
+        venueId: true,
+        createdAt: true,
+        venue: { select: { name: true } },
+      },
+    });
+    return list.map((s) => ({
+      ...s,
+      venueName: s.venue.name,
+    }));
+  }
+
+  async createStaff(body: unknown, authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+
+    const input = body as {
+      venueId?: unknown;
+      name?: unknown;
+      email?: unknown;
+      password?: unknown;
+      role?: unknown;
+    } | null;
+
+    const venueId = typeof input?.venueId === 'string' ? input.venueId.trim() : '';
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    const email = typeof input?.email === 'string' ? input.email.trim().toLowerCase() : '';
+    const password = typeof input?.password === 'string' ? input.password : '';
+    const role = input?.role === 'manager' ? 'manager' : 'staff';
+
+    if (!venueId) {
+      throw new BadRequestException('Please assign this staff member to a game center.');
+    }
+    if (!name || name.length > 100) {
+      throw new BadRequestException('Please enter a valid staff name.');
+    }
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Please enter a valid login ID (email address).');
+    }
+    if (password.length < 8 || password.length > 128) {
+      throw new BadRequestException('Password must be 8-128 characters.');
+    }
+
+    const venue = await this.prisma.venue.findFirst({
+      where: { id: venueId, orgId: session.admin.orgId },
+      select: { id: true, name: true },
+    });
+    if (!venue) {
+      throw new ForbiddenException('Selected game center does not belong to your organization.');
+    }
+
+    const existing = await this.prisma.centerAdmin.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException('A login account with this email already exists.');
+    }
+
+    const passwordHash = await hashPassword(password);
+    const created = await this.prisma.centerAdmin.create({
+      data: {
+        orgId: session.admin.orgId,
+        venueId: venue.id,
+        name,
+        email,
+        role,
+        passwordHash,
+        enabled: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        enabled: true,
+        venueId: true,
+        createdAt: true,
+      },
+    });
+
+    await this.prisma.auditEvent.create({
+      data: {
+        actorEmail: session.admin.email,
+        actorRole: 'Center Admin',
+        action: 'center.staff_created',
+        entityType: 'CenterAdmin',
+        entityId: created.id,
+        details: `Created ${role} account "${name}" (${email}) for "${venue.name}".`,
+        reason: 'Owner created branch staff login credentials',
+      },
+    });
+
+    return {
+      ...created,
+      venueName: venue.name,
+    };
+  }
+
+  async updateStaff(staffId: string, body: unknown, authorization?: string) {
+    const session = await this.verifyAuth(authorization);
+    this.assertOwner(session);
+
+    const target = await this.prisma.centerAdmin.findUnique({
+      where: { id: staffId },
+      include: { venue: { select: { name: true } } },
+    });
+    if (!target || target.orgId !== session.admin.orgId) {
+      throw new NotFoundException('Staff account not found in your organization.');
+    }
+    if (target.id === session.admin.id && (body as any)?.enabled === false) {
+      throw new BadRequestException('You cannot suspend your own owner account.');
+    }
+
+    const input = body as {
+      enabled?: unknown;
+      venueId?: unknown;
+      role?: unknown;
+      password?: unknown;
+      name?: unknown;
+    } | null;
+
+    const data: Record<string, unknown> = {};
+    if (typeof input?.enabled === 'boolean') data.enabled = input.enabled;
+    if (typeof input?.name === 'string' && input.name.trim()) {
+      data.name = input.name.trim().slice(0, 100);
+    }
+    if (target.role !== 'center_admin' && (input?.role === 'staff' || input?.role === 'manager')) {
+      data.role = input.role;
+    }
+    if (typeof input?.venueId === 'string' && input.venueId.trim()) {
+      const nextVenue = await this.prisma.venue.findFirst({
+        where: { id: input.venueId.trim(), orgId: session.admin.orgId },
+        select: { id: true },
+      });
+      if (!nextVenue) {
+        throw new ForbiddenException('Target center does not belong to your organization.');
+      }
+      data.venueId = nextVenue.id;
+    }
+    if (typeof input?.password === 'string' && input.password.length > 0) {
+      if (input.password.length < 8 || input.password.length > 128) {
+        throw new BadRequestException('New password must be 8-128 characters.');
+      }
+      data.passwordHash = await hashPassword(input.password);
+    }
+
+    const updated = await this.prisma.centerAdmin.update({
+      where: { id: staffId },
+      data,
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        enabled: true,
+        venueId: true,
+        createdAt: true,
+        venue: { select: { name: true } },
+      },
+    });
+
+    if (data.enabled === false || data.passwordHash || data.venueId) {
+      await this.prisma.centerSession.deleteMany({ where: { adminId: staffId } });
+    }
+
+    await this.prisma.auditEvent.create({
+      data: {
+        actorEmail: session.admin.email,
+        actorRole: 'Center Admin',
+        action: 'center.staff_updated',
+        entityType: 'CenterAdmin',
+        entityId: staffId,
+        details: `Updated staff "${updated.name}" (${updated.email}) — enabled: ${updated.enabled}, role: ${updated.role}, branch: "${updated.venue.name}".`,
+        reason: 'Owner updated staff permissions or credentials',
+      },
+    });
+
+    return {
+      ...updated,
+      venueName: updated.venue.name,
     };
   }
 

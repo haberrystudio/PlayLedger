@@ -41,5 +41,9 @@ export default async function CenterAdminPage() {
     );
   }
 
-  return <CenterDashboardView data={data} />;
+  if (data.admin?.role && data.admin.role !== "center_admin") {
+    redirect("/center-admin/staff");
+  }
+
+  return <CenterDashboardView key={data.center?.id} data={data} />;
 }

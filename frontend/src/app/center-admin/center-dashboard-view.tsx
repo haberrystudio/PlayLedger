@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CenterSidebar } from "./components/sidebar";
 import { FloorPlanEditor, type FloorStation } from "./components/floor-plan-editor";
 import { BillingSlipModal, formatDuration } from "./components/billing-slip-modal";
 import {
   centerSignOut,
+  createBranchCenterAction,
   createStationAction,
   deleteStationAction,
   pauseSessionAction,
@@ -14,6 +17,7 @@ import {
   settleSlipAction,
   startSessionAction,
   stopSessionAction,
+  switchBranchCenterAction,
   updateCenterSettingsAction,
   updateStationAction,
 } from "./actions";
@@ -22,6 +26,15 @@ interface CenterDashboardProps {
   data: {
     admin: any;
     center: any;
+    centers?: {
+      id: string;
+      name: string;
+      district?: string | null;
+      state?: string | null;
+      stationCount: number;
+      status: string;
+    }[];
+    maxCenters?: number;
     kpis: any;
     stations: FloorStation[];
     activeSessions: any[];
@@ -64,7 +77,22 @@ function estimateInr(activeSeconds: number, hourly: number, halfHour: number, ru
 }
 
 export function CenterDashboardView({ data }: CenterDashboardProps) {
+  const router = useRouter();
   const { admin, center, kpis, stations, recentSessions, billingSlips } = data;
+  const centers = data.centers ?? [
+    {
+      id: center.id,
+      name: center.name,
+      district: center.district,
+      state: center.state,
+      stationCount: stations.length,
+      status: center.status,
+    },
+  ];
+  const maxCenters = data.maxCenters ?? 1;
+
+  const [isAddCenterOpen, setIsAddCenterOpen] = useState(false);
+  const [branchForm, setBranchForm] = useState({ name: "", district: "", state: "", phone: "" });
 
   const [activeNav, setActiveNav] = useState("Live Desk");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -274,6 +302,34 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     });
   };
 
+  const handleSwitchBranch = (venueId: string) => {
+    if (!venueId || venueId === center.id) return;
+    startTransition(async () => {
+      try {
+        const res = await switchBranchCenterAction(venueId);
+        notify("ok", `Switched active center to ${res.centerName}.`);
+        router.refresh();
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
+  const handleCreateBranch = (e: React.FormEvent) => {
+    e.preventDefault();
+    startTransition(async () => {
+      try {
+        const res = await createBranchCenterAction(branchForm);
+        setIsAddCenterOpen(false);
+        setBranchForm({ name: "", district: "", state: "", phone: "" });
+        notify("ok", `Created and switched to ${res.venue.name}.`);
+        router.refresh();
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
   const applyTypePreset = (presetType: string) => {
     const presets: Record<string, { hr: number; half: number; specs: string }> = {
       PS5: { hr: 240, half: 140, specs: "4K 120Hz TV • 2 DualSense" },
@@ -310,7 +366,43 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
             <div className="text-xs text-zinc-400 flex items-center gap-1.5">
               <span className="text-orange-400 font-semibold">{center.organization?.name}</span>
               <span className="text-zinc-600">&gt;</span>
-              <span className="text-white font-semibold">{center.name}</span>
+              {maxCenters > 1 ? (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    aria-label="Switch game center"
+                    value={center.id}
+                    disabled={isPending}
+                    onChange={(e) => handleSwitchBranch(e.target.value)}
+                    className="bg-zinc-900 border border-zinc-700 hover:border-orange-500/60 text-white font-semibold rounded-md px-2 py-1 text-xs outline-none cursor-pointer"
+                  >
+                    {centers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.district || c.state || "Branch"})
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">
+                    {centers.length}/{maxCenters}
+                  </span>
+                  {centers.length < maxCenters && (
+                    <button
+                      type="button"
+                      onClick={() => setIsAddCenterOpen(true)}
+                      className="text-[11px] font-semibold px-2 py-1 rounded-md bg-orange-500/15 hover:bg-orange-500/25 text-orange-400 border border-orange-500/30 transition cursor-pointer"
+                    >
+                      + Add Center
+                    </button>
+                  )}
+                  <Link
+                    href="/center-admin/owner"
+                    className="text-[11px] font-semibold px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition"
+                  >
+                    ← Owner Hub
+                  </Link>
+                </div>
+              ) : (
+                <span className="text-white font-semibold">{center.name}</span>
+              )}
               <span className="text-zinc-600">&gt;</span>
               <span className="text-zinc-300">{activeNav}</span>
             </div>
@@ -1250,6 +1342,93 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         onClose={() => setActiveSlip(null)}
         onSettle={handleSettleSlip}
       />
+
+      {/* MODAL: ADD BRANCH CENTER (OWNER SUITE UP TO 4 CENTERS) */}
+      {isAddCenterOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#16171d] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">Add New Game Center</h3>
+                <p className="text-[11px] text-zinc-400">
+                  Owner Suite capacity: {centers.length} of {maxCenters} centers used
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddCenterOpen(false)}
+                className="text-zinc-400 hover:text-white text-sm px-2 py-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateBranch} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-zinc-400 mb-1 font-medium">Branch Name</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={branchForm.name}
+                  onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
+                  placeholder="e.g. PlayArena Koramangala"
+                  className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white outline-none focus:border-orange-500"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-medium">State</label>
+                  <input
+                    type="text"
+                    value={branchForm.state}
+                    onChange={(e) => setBranchForm({ ...branchForm, state: e.target.value })}
+                    placeholder={center.state || "State"}
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white outline-none focus:border-orange-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-medium">District / City</label>
+                  <input
+                    type="text"
+                    value={branchForm.district}
+                    onChange={(e) => setBranchForm({ ...branchForm, district: e.target.value })}
+                    placeholder={center.district || "District"}
+                    className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white outline-none focus:border-orange-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-medium">Contact Phone</label>
+                <input
+                  type="tel"
+                  value={branchForm.phone}
+                  onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
+                  placeholder={center.phone || "+91 9845011223"}
+                  className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white outline-none focus:border-orange-500"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAddCenterOpen(false)}
+                  className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-semibold disabled:opacity-60"
+                >
+                  {isPending ? "Creating…" : "Create & Switch"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -139,12 +139,14 @@ describe('CenterAdminService OTP registration', () => {
 
     let orgStatus = 'unpurchased';
     let subStatus = 'unpurchased';
+    let subPlan = 'Single Game Center';
     let usedAt: Date | null = null;
 
     const mockPrisma: any = {
       centerSession: {
         findUnique: jest.fn(async () => ({
           tokenHash: 'hash',
+          venueId: 'venue-1',
           admin: {
             id: 'ca-1',
             name: 'Rohan',
@@ -161,7 +163,7 @@ describe('CenterAdminService OTP registration', () => {
                 status: orgStatus,
                 subscription: {
                   status: subStatus,
-                  plan: 'PlayLedger Pro',
+                  plan: subPlan,
                 },
               },
             },
@@ -177,7 +179,7 @@ describe('CenterAdminService OTP registration', () => {
                 email: 'rohan@playarena.in',
                 purpose: 'center_membership_order',
                 codeHash: createHash('sha256').update(orderId).digest('hex'),
-                payload: { orgId: 'org-1', venueId: 'venue-1' },
+                payload: { orgId: 'org-1', venueId: 'venue-1', planKey: 'owner' },
                 usedAt,
               },
         ),
@@ -195,6 +197,7 @@ describe('CenterAdminService OTP registration', () => {
       subscription: {
         update: jest.fn(async ({ data }) => {
           subStatus = data.status;
+          if (data.plan) subPlan = data.plan;
           return {};
         }),
       },
@@ -210,11 +213,40 @@ describe('CenterAdminService OTP registration', () => {
     // Unpurchased center admin cannot access dashboard
     await expect(service.getDashboard(bearer)).rejects.toThrow(ForbiddenException);
 
-    // Purchase status succeeds and shows ₹6,999 + 18% GST = ₹8,258.82
+    // Purchase status shows both Single (₹5,999 + GST) and Arena Owner Pass (₹11,999 + GST, 4 centers) plans
     const status = await service.getPurchaseStatus(bearer);
     expect(status.purchased).toBe(false);
-    expect(status.baseAmountInr).toBe(6999);
-    expect(status.totalAmountPaise).toBe(825882);
+    expect(status.plans).toHaveLength(2);
+    expect(status.plans[0]).toMatchObject({
+      key: 'single',
+      name: 'Single Game Center',
+      baseAmountInr: 5999,
+      totalAmountPaise: 707882,
+      maxVenues: 1,
+    });
+    expect(status.plans[1]).toMatchObject({
+      key: 'owner',
+      name: 'Arena Owner Pass',
+      baseAmountInr: 11999,
+      totalAmountPaise: 1415882,
+      maxVenues: 4,
+    });
+
+    // Failed checkout attempt records audit event and keeps account unpurchased
+    const failedRec = await service.recordPurchaseFailure(
+      {
+        orderId,
+        paymentId: 'pay_fail_123',
+        code: 'BAD_REQUEST_ERROR',
+        reason: 'Bank declined transaction',
+        planName: 'Owner Suite',
+      },
+      bearer,
+    );
+    expect(failedRec).toEqual({ recorded: true });
+    expect(orgStatus).toBe('unpurchased');
+    expect(subStatus).toBe('unpurchased');
+    expect(mockPrisma.auditEvent.create).toHaveBeenCalled();
 
     // Tampered Razorpay signature fails
     await expect(
@@ -228,7 +260,7 @@ describe('CenterAdminService OTP registration', () => {
       ),
     ).rejects.toThrow(BadRequestException);
 
-    // Valid signature activates organization & subscription
+    // Valid signature activates Owner Suite organization & subscription (up to 4 centers)
     const verified = await service.verifyPurchasePayment(
       {
         razorpay_order_id: orderId,
@@ -237,9 +269,116 @@ describe('CenterAdminService OTP registration', () => {
       },
       bearer,
     );
-    expect(verified).toEqual({ purchased: true, status: 'active' });
+    expect(verified).toMatchObject({
+      purchased: true,
+      status: 'active',
+      planKey: 'owner',
+      maxCenters: 4,
+    });
     expect(orgStatus).toBe('active');
     expect(subStatus).toBe('active');
+    expect(subPlan).toBe('Arena Owner Pass');
+  });
+
+  it('allows owner to create staff logins and blocks staff from owner endpoints', async () => {
+    const createdStaffRows: any[] = [];
+    const mockPrisma: any = {
+      centerSession: {
+        findUnique: jest.fn(async ({ where }) => {
+          const isStaffToken = where.tokenHash === createHash('sha256').update('b'.repeat(64)).digest('hex');
+          return {
+            tokenHash: where.tokenHash,
+            venueId: 'venue-1',
+            admin: {
+              id: isStaffToken ? 'staff-1' : 'owner-1',
+              name: isStaffToken ? 'Rahul' : 'Rohan',
+              email: isStaffToken ? 'rahul@playarena.in' : 'rohan@playarena.in',
+              role: isStaffToken ? 'staff' : 'center_admin',
+              orgId: 'org-1',
+              venueId: 'venue-1',
+              venue: {
+                id: 'venue-1',
+                name: 'PlayArena BLR',
+                organization: {
+                  id: 'org-1',
+                  status: 'active',
+                  subscription: { status: 'active', plan: 'Arena Owner Pass' },
+                },
+              },
+            },
+          };
+        }),
+        deleteMany: jest.fn(async () => ({ count: 1 })),
+      },
+      venue: {
+        findFirst: jest.fn(async ({ where }) =>
+          where.orgId === 'org-1' ? { id: where.id, name: 'PlayArena BLR' } : null,
+        ),
+      },
+      centerAdmin: {
+        findUnique: jest.fn(async ({ where }) => {
+          if (where.id === 'staff-1') {
+            return {
+              id: 'staff-1',
+              name: 'Rahul',
+              email: 'rahul@playarena.in',
+              role: 'staff',
+              orgId: 'org-1',
+              venueId: 'venue-1',
+              enabled: true,
+              venue: { name: 'PlayArena BLR' },
+            };
+          }
+          return null;
+        }),
+        create: jest.fn(async ({ data }) => {
+          const row = { id: 'staff-1', createdAt: new Date(), ...data };
+          createdStaffRows.push(row);
+          return row;
+        }),
+        update: jest.fn(async ({ data }) => ({
+          id: 'staff-1',
+          name: 'Rahul',
+          email: 'rahul@playarena.in',
+          role: 'staff',
+          enabled: data.enabled ?? true,
+          venueId: 'venue-1',
+          createdAt: new Date(),
+          venue: { name: 'PlayArena BLR' },
+        })),
+      },
+      auditEvent: { create: jest.fn(async () => ({})) },
+    };
+
+    const service = new CenterAdminService(mockPrisma, {} as any);
+    const ownerBearer = `Bearer ${'a'.repeat(64)}`;
+    const staffBearer = `Bearer ${'b'.repeat(64)}`;
+
+    // Staff cannot access Owner Hub overview or create branches
+    await expect(service.getOwnerOverview(staffBearer)).rejects.toThrow(ForbiddenException);
+    await expect(service.createCenter({ name: 'Rogue Branch' }, staffBearer)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    // Owner creates staff login for PlayArena BLR
+    const staff = await service.createStaff(
+      {
+        venueId: 'venue-1',
+        name: 'Rahul',
+        email: 'rahul@playarena.in',
+        password: 'StaffPassword@123',
+        role: 'staff',
+      },
+      ownerBearer,
+    );
+    expect(staff.email).toBe('rahul@playarena.in');
+    expect(staff.role).toBe('staff');
+    expect(createdStaffRows).toHaveLength(1);
+
+    // Owner suspends staff -> revokes active staff sessions
+    const suspended = await service.updateStaff('staff-1', { enabled: false }, ownerBearer);
+    expect(suspended.enabled).toBe(false);
+    expect(mockPrisma.centerSession.deleteMany).toHaveBeenCalled();
   });
 
   it('checks email availability, sends reset OTP, verifies OTP, and resets password', async () => {

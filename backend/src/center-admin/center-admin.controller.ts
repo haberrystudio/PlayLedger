@@ -95,8 +95,11 @@ export class CenterAdminController {
   @Post('purchase/create-order')
   @Header('Cache-Control', 'no-store')
   @HttpCode(200)
-  createPurchaseOrder(@Headers('authorization') authorization?: string) {
-    return this.centerAdmin.createPurchaseOrder(authorization);
+  createPurchaseOrder(
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.createPurchaseOrder(body, authorization);
   }
 
   @Post('purchase/verify-payment')
@@ -107,6 +110,74 @@ export class CenterAdminController {
     @Headers('authorization') authorization?: string,
   ) {
     return this.centerAdmin.verifyPurchasePayment(body, authorization);
+  }
+
+  @Post('purchase/record-failure')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  recordPurchaseFailure(
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.recordPurchaseFailure(body, authorization);
+  }
+
+  // OWNER MULTI-CENTER MANAGEMENT
+  @Get('centers')
+  @Header('Cache-Control', 'no-store')
+  getCenters(@Headers('authorization') authorization?: string) {
+    return this.centerAdmin.getCenters(authorization);
+  }
+
+  @Post('centers')
+  @Header('Cache-Control', 'no-store')
+  createCenter(
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.createCenter(body, authorization);
+  }
+
+  @Post('centers/:id/switch')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  switchActiveCenter(
+    @Param('id') id: string,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.switchActiveCenter(id, authorization);
+  }
+
+  // ARENA OWNER HUB & STAFF ACCESS MANAGEMENT
+  @Get('owner/overview')
+  @Header('Cache-Control', 'no-store')
+  getOwnerOverview(@Headers('authorization') authorization?: string) {
+    return this.centerAdmin.getOwnerOverview(authorization);
+  }
+
+  @Get('staff')
+  @Header('Cache-Control', 'no-store')
+  getStaff(@Headers('authorization') authorization?: string) {
+    return this.centerAdmin.getStaff(authorization);
+  }
+
+  @Post('staff')
+  @Header('Cache-Control', 'no-store')
+  createStaff(
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.createStaff(body, authorization);
+  }
+
+  @Patch('staff/:id')
+  @Header('Cache-Control', 'no-store')
+  updateStaff(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.updateStaff(id, body, authorization);
   }
 
   @Get('dashboard')

@@ -9,10 +9,13 @@ datasource db {
 
 model PlatformAdmin {
   id           BigInt            @id @default(autoincrement())
+  name         String            @default("Platform Admin")
   email        String            @unique
+  role         String            @default("SYSTEM_ADMIN") // "SYSTEM_ADMIN", "SUPPORT_L2", "BILLING_OPS"
   passwordHash String            @map("password_hash")
   enabled      Boolean           @default(true)
   createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   sessions     PlatformSession[]
 
   @@map("platform_admins")
@@ -26,4 +29,273 @@ model PlatformSession {
 
   @@index([expiresAt], map: "platform_sessions_expiry_idx")
   @@map("platform_sessions")
+}
+
+model Organization {
+  id              String           @id @default(uuid())
+  slug            String           @unique
+  name            String
+  contactEmail    String           @map("contact_email")
+  ownerName       String           @map("owner_name")
+  ownerEmail      String           @map("owner_email")
+  status          String           @default("active") // "active", "suspended", "trial"
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  venues          Venue[]
+  centerAdmins    CenterAdmin[]
+  subscription    Subscription?
+  ownerInvitation OwnerInvitation?
+
+  @@map("organizations")
+}
+
+model OwnerInvitation {
+  id           String       @id @default(uuid())
+  orgId        String       @unique @map("org_id")
+  email        String
+  status       String       @default("draft")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("owner_invitations")
+}
+
+model Venue {
+  id             String        @id @default(uuid())
+  orgId          String        @map("org_id")
+  name           String
+  address        String?
+  country        String        @default("India")
+  state          String?
+  district       String?
+  phone          String?
+  email          String?
+  timezone       String        @default("Asia/Kolkata")
+  openingTime    String        @default("09:00") @map("opening_time")
+  closingTime    String        @default("23:00") @map("closing_time")
+  currency       String        @default("INR")
+  taxRatePercent Int           @default(0) @map("tax_rate_percent")
+  billingRule    String        @default("slab_30m") @map("billing_rule") // "slab_30m", "pro_rata"
+  floorPlan      Json?         @map("floor_plan")
+  status         String        @default("active") // "active", "suspended"
+  openShift      Boolean       @default(false) @map("open_shift")
+  lastSyncAt     DateTime?     @map("last_sync_at") @db.Timestamptz(6)
+  stationCount   Int           @default(0) @map("station_count")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization   Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  centerAdmins   CenterAdmin[]
+  devices        Device[]
+  stations       Station[]
+  sessions       Session[]
+  billingSlips   BillingSlip[]
+  shifts         Shift[]
+
+  @@map("venues")
+}
+
+model CenterAdmin {
+  id           String          @id @default(uuid())
+  orgId        String          @map("org_id")
+  venueId      String          @map("venue_id")
+  name         String
+  email        String          @unique
+  role         String          @default("center_admin") // "center_admin", "manager"
+  passwordHash String          @map("password_hash")
+  enabled      Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  venue        Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sessions     CenterSession[]
+
+  @@index([venueId], map: "center_admins_venue_idx")
+  @@map("center_admins")
+}
+
+model CenterSession {
+  tokenHash String      @id @map("token_hash")
+  adminId   String      @map("admin_id")
+  venueId   String      @map("venue_id")
+  expiresAt DateTime    @map("expires_at") @db.Timestamptz(6)
+  admin     CenterAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expiresAt], map: "center_sessions_expiry_idx")
+  @@index([venueId], map: "center_sessions_venue_idx")
+  @@map("center_sessions")
+}
+
+model EmailOtp {
+  id        String    @id @default(uuid())
+  email     String
+  purpose   String    @default("center_register")
+  codeHash  String    @map("code_hash")
+  payload   Json
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([email, purpose], map: "email_otps_lookup_idx")
+  @@map("email_otps")
+}
+
+model Subscription {
+  id           String       @id @default(uuid())
+  orgId        String       @unique @map("org_id")
+  plan         String       @default("Pro Arcade") // "Pilot", "Pro Arcade", "Enterprise"
+  status       String       @default("active") // "active", "suspended", "trial"
+  maxStations  Int          @default(30) @map("max_stations")
+  features     String[]     @default(["Windows Counter", "Offline Sync Outbox", "Split Tender", "UPI Reconciliation"])
+  priceInr     Int          @default(45000) @map("price_inr")
+  renewsAt     DateTime     @map("renews_at") @db.Timestamptz(6)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
+}
+
+model Device {
+  id              String   @id @default(uuid())
+  venueId         String   @map("venue_id")
+  name            String
+  machineId       String   @unique @map("machine_id")
+  deviceType      String   @default("counter") @map("device_type") // "counter", "station_agent"
+  appVersion      String   @default("v1.2.4") @map("app_version")
+  status          String   @default("healthy") // "healthy", "stale", "offline"
+  lastHeartbeatAt DateTime @default(now()) @map("last_heartbeat_at") @db.Timestamptz(6)
+  lastSyncStatus  String   @default("ok") @map("last_sync_status") // "ok", "unresolved_error"
+  syncErrorMsg    String?  @map("sync_error_msg")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue           Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@map("devices")
+}
+
+model Station {
+  id                String    @id @default(uuid())
+  venueId           String    @map("venue_id")
+  name              String
+  stationType       String    @default("PS5") @map("station_type") // Custom types: "PS5", "PS4", "Billiards", "Carrom", "PC", "VR"
+  hourlyRateInr     Int       @default(200) @map("hourly_rate_inr")
+  halfHourRateInr   Int       @default(120) @map("half_hour_rate_inr")
+  specs             String?
+  status            String    @default("ready") // "ready", "occupied", "paused", "checkout_due", "maintenance"
+  floorX            Float?    @map("floor_x")
+  floorY            Float?    @map("floor_y")
+  floorW            Float     @default(110) @map("floor_w")
+  floorH            Float     @default(76) @map("floor_h")
+  floorRotation     Int       @default(0) @map("floor_rotation")
+  isPlacedOnFloor   Boolean   @default(false) @map("is_placed_on_floor")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  venue             Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sessions          Session[]
+
+  @@index([venueId], map: "stations_venue_idx")
+  @@map("stations")
+}
+
+model Session {
+  id                 String       @id @default(uuid())
+  venueId            String?      @map("venue_id")
+  stationId          String       @map("station_id")
+  customerName       String       @map("customer_name")
+  customerPhone      String?      @map("customer_phone")
+  startedAt          DateTime     @default(now()) @map("started_at") @db.Timestamptz(6)
+  pausedAt           DateTime?    @map("paused_at") @db.Timestamptz(6)
+  endedAt            DateTime?    @map("ended_at") @db.Timestamptz(6)
+  totalPausedSeconds Int          @default(0) @map("total_paused_seconds")
+  activeSeconds      Int          @default(0) @map("active_seconds")
+  pauseLogs          Json         @default("[]") @map("pause_logs")
+  durationMinutes    Int          @default(60) @map("duration_minutes")
+  hourlyRateInr      Int          @default(200) @map("hourly_rate_inr")
+  halfHourRateInr    Int          @default(120) @map("half_hour_rate_inr")
+  rateAmount         Int          @default(200) @map("rate_amount")
+  billedAmountInr    Int          @default(0) @map("billed_amount_inr")
+  status             String       @default("active") // "active", "paused", "completed"
+  venue              Venue?       @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  station            Station      @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  billingSlip        BillingSlip?
+
+  @@index([venueId, status], map: "sessions_venue_status_idx")
+  @@map("sessions")
+}
+
+model BillingSlip {
+  id              String    @id @default(uuid())
+  slipNumber      String    @unique @map("slip_number")
+  venueId         String    @map("venue_id")
+  sessionId       String    @unique @map("session_id")
+  stationName     String    @map("station_name")
+  stationType     String    @map("station_type")
+  customerName    String    @map("customer_name")
+  startedAt       DateTime  @map("started_at") @db.Timestamptz(6)
+  endedAt         DateTime  @map("ended_at") @db.Timestamptz(6)
+  wallSeconds     Int       @map("wall_seconds")
+  pausedSeconds   Int       @map("paused_seconds")
+  activeSeconds   Int       @map("active_seconds")
+  hourlyRateInr   Int       @map("hourly_rate_inr")
+  halfHourRateInr Int       @map("half_hour_rate_inr")
+  billingRule     String    @default("slab_30m") @map("billing_rule")
+  subtotalInr     Int       @map("subtotal_inr")
+  taxInr          Int       @default(0) @map("tax_inr")
+  totalInr        Int       @map("total_inr")
+  paymentMethod   String    @default("pending") @map("payment_method") // "pending", "cash", "upi", "card"
+  paymentStatus   String    @default("unpaid") @map("payment_status") // "unpaid", "paid"
+  issuedBy        String    @map("issued_by")
+  issuedAt        DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  paidAt          DateTime? @map("paid_at") @db.Timestamptz(6)
+  venue           Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  session         Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, issuedAt], map: "billing_slips_venue_idx")
+  @@map("billing_slips")
+}
+
+model Shift {
+  id           String    @id @default(uuid())
+  venueId      String    @map("venue_id")
+  cashierName  String    @map("cashier_name")
+  openedAt     DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
+  startingCash Int       @default(5000) @map("starting_cash")
+  currentCash  Int       @default(14200) @map("current_cash")
+  totalUpi     Int       @default(32800) @map("total_upi")
+  totalCard    Int       @default(18500) @map("total_card")
+  status       String    @default("open") // "open", "closed"
+  venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@map("shifts")
+}
+
+model AuditEvent {
+  id         String   @id @default(uuid())
+  actorEmail String   @map("actor_email")
+  actorRole  String   @default("Super Admin") @map("actor_role")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  details    String
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("audit_events")
+}
+
+model Release {
+  id             String   @id @default(uuid())
+  channel        String   @default("stable") // "pilot", "stable"
+  version        String
+  platform       String   @default("windows_x64")
+  downloadUrl    String   @map("download_url")
+  checksumSha256 String   @map("checksum_sha256")
+  isPaused       Boolean  @default(false) @map("is_paused")
+  releaseNotes   String   @map("release_notes")
+  eligibleCount  Int      @default(0) @map("eligible_count")
+  updatedCount   Int      @default(0) @map("updated_count")
+  releasedAt     DateTime @default(now()) @map("released_at") @db.Timestamptz(6)
+
+  @@map("releases")
 }

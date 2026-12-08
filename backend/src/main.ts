@@ -4,7 +4,14 @@ import { loadEnvFile } from 'node:process';
 import { existsSync } from 'node:fs';
 
 async function bootstrap() {
-  for (const file of ['.env.local', '.env', '../.env.local', '../.env']) {
+  for (const file of [
+    '.env.local',
+    '.env',
+    'backend/.env.local',
+    'backend/.env',
+    '../.env.local',
+    '../.env',
+  ]) {
     if (existsSync(file)) loadEnvFile(file);
   }
   const app = await NestFactory.create(AppModule);

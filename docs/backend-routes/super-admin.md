@@ -30,16 +30,17 @@
     "expiresAt": "2026-11-22T19:33:02.115Z",
     "adminCount": 1,
     "metrics": {
-      "balance": { "title": "My balance", "amount": "$28,520.30", "change": "+1.5%" },
-      "savings": { "title": "Savings account", "amount": "$24,800.45", "change": "-3.2%" },
-      "investments": { "title": "Investment portfolio", "amount": "$70,120.78", "change": "+4.7%" }
+      "balance": { "title": "Platform Revenue", "amount": "₹28,52,450.00", "change": "+1.5%" },
+      "savings": { "title": "Live Venues & Shifts", "amount": "3 Open Shifts", "change": "+2 players" },
+      "investments": { "title": "Counter Devices Health", "amount": "100% Online", "change": "All synced" }
     },
     "wallets": [
-      { "id": "usd", "currency": "USD", "amount": "$24,678.00", "limit": "Limit is $10k a month", "status": "Active" }
+      { "id": "inr-primary", "currency": "INR", "amount": "₹24,67,800.00", "limit": "Limit is ₹10L a month", "status": "Active" }
     ],
     "cashFlow": {
-      "total": "$540,323.45",
+      "total": "₹54,03,234.45",
       "period": "Yearly",
+      "currency": "INR",
       "chartData": [...]
     },
     "recentActivities": [...]

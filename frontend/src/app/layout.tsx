@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Haberry Arcade | Super Admin",
-  description: "Haberry Arcade super admin dashboard",
+  title: "PlayLedger | Gaming Center & Platform",
+  description: "PlayLedger gaming center operations and platform admin portal",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

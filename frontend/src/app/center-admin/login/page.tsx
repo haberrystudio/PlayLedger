@@ -22,6 +22,9 @@ export default async function CenterAdminLogin({
     if (response?.ok) {
       redirect("/center-admin");
     }
+    if (response?.status === 403) {
+      redirect("/center-admin/purchase");
+    }
   }
 
   const params = await searchParams;

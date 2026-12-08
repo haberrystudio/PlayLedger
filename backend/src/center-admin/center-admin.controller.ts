@@ -10,6 +10,7 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { CenterAdminService } from './center-admin.service';
 
@@ -22,6 +23,12 @@ export class CenterAdminController {
   @HttpCode(200)
   login(@Body() body: unknown) {
     return this.centerAdmin.login(body);
+  }
+
+  @Get('register/check-email')
+  @Header('Cache-Control', 'no-store')
+  checkRegistrationEmail(@Query('email') email?: string) {
+    return this.centerAdmin.checkRegistrationEmailAvailability(email);
   }
 
   @Post('register/request-otp')
@@ -76,6 +83,30 @@ export class CenterAdminController {
   @HttpCode(204)
   logout(@Headers('authorization') authorization?: string) {
     return this.centerAdmin.logout(authorization);
+  }
+
+  // MEMBERSHIP ONBOARDING & RAZORPAY PURCHASE
+  @Get('purchase/status')
+  @Header('Cache-Control', 'no-store')
+  getPurchaseStatus(@Headers('authorization') authorization?: string) {
+    return this.centerAdmin.getPurchaseStatus(authorization);
+  }
+
+  @Post('purchase/create-order')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  createPurchaseOrder(@Headers('authorization') authorization?: string) {
+    return this.centerAdmin.createPurchaseOrder(authorization);
+  }
+
+  @Post('purchase/verify-payment')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  verifyPurchasePayment(
+    @Body() body: unknown,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.centerAdmin.verifyPurchasePayment(body, authorization);
   }
 
   @Get('dashboard')

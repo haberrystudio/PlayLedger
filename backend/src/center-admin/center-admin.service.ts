@@ -7,13 +7,18 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 import { hashPassword, verifyPassword } from '../super-admin/password';
 import { calculateSessionBilling } from './billing';
 import { MailerService } from './mailer.service';
 
 const sessionSeconds = 12 * 60 * 60;
+const MEMBERSHIP_BASE_INR = 6999;
+const MEMBERSHIP_GST_PERCENT = 18;
+const MEMBERSHIP_BASE_PAISE = MEMBERSHIP_BASE_INR * 100;
+const MEMBERSHIP_GST_PAISE = Math.round((MEMBERSHIP_BASE_PAISE * MEMBERSHIP_GST_PERCENT) / 100);
+const MEMBERSHIP_TOTAL_PAISE = MEMBERSHIP_BASE_PAISE + MEMBERSHIP_GST_PAISE;
 const dummyPassword = `${'0'.repeat(32)}:${'0'.repeat(128)}`;
 
 function digest(token: string) {
@@ -85,7 +90,14 @@ export class CenterAdminService {
       where: { email },
       include: {
         venue: { select: { id: true, name: true, status: true } },
-        organization: { select: { id: true, name: true, status: true } },
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            subscription: { select: { status: true, plan: true } },
+          },
+        },
       },
     });
 
@@ -114,9 +126,16 @@ export class CenterAdminService {
       }),
     ]);
 
+    const subscriptionStatus =
+      admin.organization.subscription?.status ?? admin.organization.status ?? 'unpurchased';
+    const membershipActive =
+      subscriptionStatus !== 'unpurchased' && admin.organization.status !== 'unpurchased';
+
     return {
       token,
       maxAge: sessionSeconds,
+      membershipActive,
+      subscriptionStatus,
       admin: {
         id: admin.id,
         name: admin.name,
@@ -127,6 +146,21 @@ export class CenterAdminService {
         orgId: admin.orgId,
         orgName: admin.organization.name,
       },
+    };
+  }
+
+  async checkRegistrationEmailAvailability(rawEmail?: string) {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return { valid: false, registered: false };
+    }
+    const existing = await this.prisma.centerAdmin.findUnique({
+      where: { email },
+      select: { id: true },
+    });
+    return {
+      valid: true,
+      registered: Boolean(existing),
     };
   }
 
@@ -439,20 +473,21 @@ export class CenterAdminService {
           contactEmail: email,
           ownerName: draft.name,
           ownerEmail: email,
-          status: 'trial',
+          status: 'unpurchased',
           subscription: {
             create: {
-              plan: 'Pilot',
-              status: 'trial',
-              maxStations: 15,
+              plan: 'PlayLedger Pro',
+              status: 'unpurchased',
+              maxStations: 50,
               features: [
                 'Windows Counter',
                 '2D Floor Plan Editor',
                 'Live Session Timers',
                 'Billing Slips',
+                'Offline Sync Outbox',
               ],
-              priceInr: 15000,
-              renewsAt: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000),
+              priceInr: MEMBERSHIP_BASE_INR,
+              renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
             },
           },
           ownerInvitation: {
@@ -536,6 +571,8 @@ export class CenterAdminService {
     return {
       token,
       maxAge: sessionSeconds,
+      membershipActive: false,
+      subscriptionStatus: 'unpurchased',
       admin: {
         id: created.admin.id,
         name: created.admin.name,
@@ -798,7 +835,7 @@ export class CenterAdminService {
     });
   }
 
-  private async verifyAuth(authorization?: string) {
+  private async verifyAuth(authorization?: string, requireMembership = true) {
     const tokenHash = sessionDigest(authorization);
     const session = await this.prisma.centerSession.findUnique({
       where: {
@@ -827,7 +864,271 @@ export class CenterAdminService {
       },
     });
     if (!session) throw new UnauthorizedException('Session expired or invalid.');
+
+    const subscriptionStatus =
+      session.admin.venue?.organization?.subscription?.status ??
+      session.admin.venue?.organization?.status ??
+      'unpurchased';
+    const membershipActive =
+      subscriptionStatus !== 'unpurchased' &&
+      session.admin.venue?.organization?.status !== 'unpurchased';
+
+    if (requireMembership && !membershipActive) {
+      throw new ForbiddenException(
+        'MEMBERSHIP_REQUIRED: Complete your PlayLedger membership purchase to access the dashboard.',
+      );
+    }
+
     return session;
+  }
+
+  private getRazorpayCredentials() {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_SECRET_KEY?.trim();
+    if (!keyId || !keySecret) {
+      throw new BadRequestException(
+        'Razorpay payment gateway is not configured (RAZORPAY_KEY_ID / RAZORPAY_SECRET_KEY).',
+      );
+    }
+    return { keyId, keySecret };
+  }
+
+  async getPurchaseStatus(authorization?: string) {
+    const session = await this.verifyAuth(authorization, false);
+    const org = session.admin.venue.organization;
+    const sub = org.subscription;
+    const subscriptionStatus = sub?.status ?? org.status ?? 'unpurchased';
+    const purchased =
+      subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased';
+
+    return {
+      purchased,
+      subscriptionStatus,
+      organizationStatus: org.status,
+      plan: sub?.plan || 'PlayLedger Pro',
+      centerName: session.admin.venue.name,
+      adminName: session.admin.name,
+      adminEmail: session.admin.email,
+      adminPhone: session.admin.venue.phone ?? null,
+      baseAmountInr: MEMBERSHIP_BASE_INR,
+      gstRatePercent: MEMBERSHIP_GST_PERCENT,
+      baseAmountPaise: MEMBERSHIP_BASE_PAISE,
+      gstAmountPaise: MEMBERSHIP_GST_PAISE,
+      totalAmountPaise: MEMBERSHIP_TOTAL_PAISE,
+      gstAmountDisplay: (MEMBERSHIP_GST_PAISE / 100).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+      totalAmountDisplay: (MEMBERSHIP_TOTAL_PAISE / 100).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+      supportEmail: process.env.APP_MAIL?.trim() || 'haberrystudio@gmail.com',
+    };
+  }
+
+  async createPurchaseOrder(authorization?: string) {
+    const session = await this.verifyAuth(authorization, false);
+    const org = session.admin.venue.organization;
+    const sub = org.subscription;
+    const subscriptionStatus = sub?.status ?? org.status ?? 'unpurchased';
+
+    if (subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased') {
+      throw new BadRequestException('Membership is already active for this gaming center.');
+    }
+
+    const { keyId, keySecret } = this.getRazorpayCredentials();
+    const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const receipt = `pl_${session.admin.venueId.slice(0, 8)}_${Date.now().toString(36)}`.slice(
+      0,
+      40,
+    );
+
+    let rzpRes: Response;
+    try {
+      rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: MEMBERSHIP_TOTAL_PAISE,
+          currency: 'INR',
+          receipt,
+          notes: {
+            orgId: session.admin.orgId,
+            venueId: session.admin.venueId,
+            centerName: session.admin.venue.name,
+            adminEmail: session.admin.email,
+            plan: 'PlayLedger Pro',
+            baseAmountInr: String(MEMBERSHIP_BASE_INR),
+            gstPercent: String(MEMBERSHIP_GST_PERCENT),
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new BadRequestException(
+        'Could not connect to Razorpay gateway right now. Please try again.',
+      );
+    }
+
+    if (!rzpRes.ok) {
+      const errBody = await rzpRes.json().catch(() => null);
+      const description =
+        errBody?.error?.description || 'Razorpay refused order creation. Check API keys.';
+      throw new BadRequestException(description);
+    }
+
+    const order = (await rzpRes.json()) as {
+      id: string;
+      amount: number;
+      currency: string;
+    };
+
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await this.prisma.emailOtp.create({
+      data: {
+        email: session.admin.email,
+        purpose: 'center_membership_order',
+        codeHash: digest(order.id),
+        payload: {
+          orderId: order.id,
+          orgId: session.admin.orgId,
+          venueId: session.admin.venueId,
+          adminId: session.admin.id,
+          amountPaise: MEMBERSHIP_TOTAL_PAISE,
+        },
+        expiresAt,
+      },
+    });
+
+    return {
+      keyId,
+      orderId: order.id,
+      amountPaise: order.amount ?? MEMBERSHIP_TOTAL_PAISE,
+      currency: order.currency || 'INR',
+      centerName: session.admin.venue.name,
+      adminName: session.admin.name,
+      adminEmail: session.admin.email,
+      adminPhone: session.admin.venue.phone ?? '',
+    };
+  }
+
+  async verifyPurchasePayment(body: unknown, authorization?: string) {
+    const session = await this.verifyAuth(authorization, false);
+    const input = body as {
+      razorpay_order_id?: unknown;
+      razorpay_payment_id?: unknown;
+      razorpay_signature?: unknown;
+    } | null;
+
+    if (
+      typeof input?.razorpay_order_id !== 'string' ||
+      typeof input?.razorpay_payment_id !== 'string' ||
+      typeof input?.razorpay_signature !== 'string'
+    ) {
+      throw new BadRequestException('Incomplete Razorpay payment verification payload.');
+    }
+
+    const orderId = input.razorpay_order_id.trim();
+    const paymentId = input.razorpay_payment_id.trim();
+    const signature = input.razorpay_signature.trim();
+
+    if (!orderId || !paymentId || !signature) {
+      throw new BadRequestException('Invalid Razorpay payment details.');
+    }
+
+    const { keySecret } = this.getRazorpayCredentials();
+    const expectedHex = createHmac('sha256', keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const actualBuf = Buffer.from(signature, 'hex');
+    const validSignature =
+      actualBuf.length === expectedBuf.length && timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!validSignature) {
+      throw new BadRequestException(
+        'Invalid Razorpay signature. Membership activation was rejected.',
+      );
+    }
+
+    const orderRecord = await this.prisma.emailOtp.findFirst({
+      where: {
+        email: session.admin.email,
+        purpose: 'center_membership_order',
+        codeHash: digest(orderId),
+        usedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!orderRecord) {
+      const sub = session.admin.venue.organization.subscription;
+      if (sub && sub.status !== 'unpurchased') {
+        return { purchased: true, status: sub.status };
+      }
+      throw new BadRequestException('Matching Razorpay order record was not found or already used.');
+    }
+
+    const payload = orderRecord.payload as {
+      orgId?: string;
+      venueId?: string;
+    };
+    if (payload.orgId !== session.admin.orgId) {
+      throw new ForbiddenException('Order belongs to a different gaming center.');
+    }
+
+    const now = new Date();
+    const renewsAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.update({
+        where: { id: orderRecord.id },
+        data: { usedAt: now },
+      }),
+      this.prisma.organization.update({
+        where: { id: session.admin.orgId },
+        data: { status: 'active' },
+      }),
+      this.prisma.subscription.update({
+        where: { orgId: session.admin.orgId },
+        data: {
+          plan: 'PlayLedger Pro',
+          status: 'active',
+          maxStations: 50,
+          priceInr: MEMBERSHIP_BASE_INR,
+          renewsAt,
+          features: [
+            'Windows Counter',
+            '2D Floor Plan Editor',
+            'Live Session Timers',
+            'Billing Slips',
+            'Offline Sync Outbox',
+            'Priority Support',
+          ],
+        },
+      }),
+      this.prisma.auditEvent.create({
+        data: {
+          actorEmail: session.admin.email,
+          actorRole: 'Center Admin',
+          action: 'center_admin.membership_purchased',
+          entityType: 'Organization',
+          entityId: session.admin.orgId,
+          details: `Verified Razorpay payment ${paymentId} (Order: ${orderId}) — ₹6,999 + 18% GST (₹8,258.82 total) for "${session.admin.venue.name}".`,
+          reason: 'Self-serve Razorpay membership checkout completed',
+        },
+      }),
+    ]);
+
+    return {
+      purchased: true,
+      status: 'active',
+    };
   }
 
   private assertSameCenter(recordVenueId: string | null | undefined, adminVenueId: string) {

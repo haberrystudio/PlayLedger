@@ -18,6 +18,9 @@ export default async function CenterAdminForgotPasswordPage() {
     if (response?.ok) {
       redirect("/center-admin");
     }
+    if (response?.status === 403) {
+      redirect("/center-admin/purchase");
+    }
   }
 
   return (

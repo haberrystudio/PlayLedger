@@ -22,7 +22,12 @@ async function handleResponse(res: Response, fallback: string) {
 }
 
 export async function centerSignIn(_previous: string, form: FormData) {
-  let session: { token: string; maxAge: number };
+  let session: {
+    token: string;
+    maxAge: number;
+    membershipActive?: boolean;
+    subscriptionStatus?: string;
+  };
   try {
     const response = await centerAdminRequest("login", {
       method: "POST",
@@ -44,7 +49,32 @@ export async function centerSignIn(_previous: string, form: FormData) {
     path: "/",
     maxAge: session.maxAge,
   });
+
+  if (session.membershipActive === false || session.subscriptionStatus === "unpurchased") {
+    redirect("/center-admin/purchase");
+  }
   redirect("/center-admin");
+}
+
+export async function checkRegisterEmailAction(email: string): Promise<{
+  valid: boolean;
+  registered: boolean;
+}> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { valid: false, registered: false };
+  }
+  try {
+    const response = await centerAdminRequest(
+      `register/check-email?email=${encodeURIComponent(cleanEmail)}`,
+      { method: "GET" },
+      5_000
+    );
+    if (!response.ok) return { valid: false, registered: false };
+    return (await response.json()) as { valid: boolean; registered: boolean };
+  } catch {
+    return { valid: false, registered: false };
+  }
 }
 
 export async function requestRegisterOtpAction(data: {
@@ -164,7 +194,86 @@ export async function verifyRegisterOtpAction(data: {
     path: "/",
     maxAge: session.maxAge,
   });
-  redirect("/center-admin");
+  redirect("/center-admin/purchase");
+}
+
+export async function createPurchaseOrderAction(): Promise<
+  | {
+      ok: true;
+      keyId: string;
+      orderId: string;
+      amountPaise: number;
+      currency: string;
+      centerName: string;
+      adminName: string;
+      adminEmail: string;
+      adminPhone: string;
+    }
+  | { ok: false; error: string }
+> {
+  try {
+    const token = await requireCenterToken();
+    const response = await centerAdminRequest(
+      "purchase/create-order",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+      20_000
+    );
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      return { ok: false, error: msg || "Could not create Razorpay order." };
+    }
+    const order = (await response.json()) as {
+      keyId: string;
+      orderId: string;
+      amountPaise: number;
+      currency: string;
+      centerName: string;
+      adminName: string;
+      adminEmail: string;
+      adminPhone: string;
+    };
+    return { ok: true, ...order };
+  } catch {
+    return { ok: false, error: "Unable to initiate Razorpay checkout." };
+  }
+}
+
+export async function verifyPurchasePaymentAction(data: {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const token = await requireCenterToken();
+    const response = await centerAdminRequest(
+      "purchase/verify-payment",
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(data),
+      },
+      20_000
+    );
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      return { ok: false, error: msg || "Payment verification failed." };
+    }
+    revalidatePath("/center-admin");
+    revalidatePath("/center-admin/purchase");
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Could not verify payment with PlayLedger server." };
+  }
 }
 
 export async function requestForgotPasswordOtpAction(data: {

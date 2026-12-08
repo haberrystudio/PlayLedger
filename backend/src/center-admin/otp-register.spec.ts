@@ -1,5 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { createHash, createHmac } from 'node:crypto';
 import { CenterAdminService } from './center-admin.service';
 
 describe('CenterAdminService OTP registration', () => {
@@ -65,6 +65,15 @@ describe('CenterAdminService OTP registration', () => {
 
     const service = new CenterAdminService(mockPrisma, mockMailer);
 
+    await expect(service.checkRegistrationEmailAvailability('invalid-email')).resolves.toEqual({
+      valid: false,
+      registered: false,
+    });
+    await expect(service.checkRegistrationEmailAvailability('rohan@playarena.in')).resolves.toEqual({
+      valid: true,
+      registered: false,
+    });
+
     const reqRes = await service.requestRegistrationOtp({
       centerName: 'PlayArena BLR',
       name: 'Rohan',
@@ -108,9 +117,129 @@ describe('CenterAdminService OTP registration', () => {
 
     expect(firstOtp).toMatch(/^\d{6}$/);
     expect(verified.token).toHaveLength(64);
+    expect(verified.membershipActive).toBe(false);
+    expect(verified.subscriptionStatus).toBe('unpurchased');
     expect(verified.admin.venueName).toBe('PlayArena BLR');
     expect(mockTx.emailOtp.update).toHaveBeenCalled();
     expect(mockTx.centerAdmin.create).toHaveBeenCalled();
+    expect(mockTx.organization.create.mock.calls[0][0].data.subscription.create.status).toBe(
+      'unpurchased',
+    );
+  });
+
+  it('blocks unpurchased admins from dashboard and activates membership after Razorpay verification', async () => {
+    process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
+    process.env.RAZORPAY_SECRET_KEY = 'rzp_test_secret';
+
+    const orderId = 'order_Test123456';
+    const paymentId = 'pay_Test987654';
+    const validSig = createHmac('sha256', 'rzp_test_secret')
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    let orgStatus = 'unpurchased';
+    let subStatus = 'unpurchased';
+    let usedAt: Date | null = null;
+
+    const mockPrisma: any = {
+      centerSession: {
+        findUnique: jest.fn(async () => ({
+          tokenHash: 'hash',
+          admin: {
+            id: 'ca-1',
+            name: 'Rohan',
+            email: 'rohan@playarena.in',
+            role: 'center_admin',
+            orgId: 'org-1',
+            venueId: 'venue-1',
+            venue: {
+              id: 'venue-1',
+              name: 'PlayArena BLR',
+              phone: '+91 9845011223',
+              organization: {
+                id: 'org-1',
+                status: orgStatus,
+                subscription: {
+                  status: subStatus,
+                  plan: 'PlayLedger Pro',
+                },
+              },
+            },
+          },
+        })),
+      },
+      emailOtp: {
+        findFirst: jest.fn(async () =>
+          usedAt
+            ? null
+            : {
+                id: 'ord-row-1',
+                email: 'rohan@playarena.in',
+                purpose: 'center_membership_order',
+                codeHash: createHash('sha256').update(orderId).digest('hex'),
+                payload: { orgId: 'org-1', venueId: 'venue-1' },
+                usedAt,
+              },
+        ),
+        update: jest.fn(async ({ data }) => {
+          usedAt = data.usedAt;
+          return {};
+        }),
+      },
+      organization: {
+        update: jest.fn(async ({ data }) => {
+          orgStatus = data.status;
+          return {};
+        }),
+      },
+      subscription: {
+        update: jest.fn(async ({ data }) => {
+          subStatus = data.status;
+          return {};
+        }),
+      },
+      auditEvent: {
+        create: jest.fn(async () => ({})),
+      },
+      $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
+    };
+
+    const service = new CenterAdminService(mockPrisma, {} as any);
+    const bearer = `Bearer ${'a'.repeat(64)}`;
+
+    // Unpurchased center admin cannot access dashboard
+    await expect(service.getDashboard(bearer)).rejects.toThrow(ForbiddenException);
+
+    // Purchase status succeeds and shows ₹6,999 + 18% GST = ₹8,258.82
+    const status = await service.getPurchaseStatus(bearer);
+    expect(status.purchased).toBe(false);
+    expect(status.baseAmountInr).toBe(6999);
+    expect(status.totalAmountPaise).toBe(825882);
+
+    // Tampered Razorpay signature fails
+    await expect(
+      service.verifyPurchasePayment(
+        {
+          razorpay_order_id: orderId,
+          razorpay_payment_id: paymentId,
+          razorpay_signature: '00'.repeat(32),
+        },
+        bearer,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    // Valid signature activates organization & subscription
+    const verified = await service.verifyPurchasePayment(
+      {
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+        razorpay_signature: validSig,
+      },
+      bearer,
+    );
+    expect(verified).toEqual({ purchased: true, status: 'active' });
+    expect(orgStatus).toBe('active');
+    expect(subStatus).toBe('active');
   });
 
   it('checks email availability, sends reset OTP, verifies OTP, and resets password', async () => {

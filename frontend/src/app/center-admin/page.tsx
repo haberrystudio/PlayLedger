@@ -16,6 +16,9 @@ export default async function CenterAdminPage() {
   if (res?.status === 401) {
     redirect("/center-admin/login");
   }
+  if (res?.status === 403) {
+    redirect("/center-admin/purchase");
+  }
 
   const data = res?.ok ? await res.json() : null;
 

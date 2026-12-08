@@ -1,14 +1,20 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import Link from "next/link";
 import { centerSignIn } from "../actions";
 
-export function CenterLoginForm() {
+export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) {
   const [error, action, pending] = useActionState(centerSignIn, "");
   const [showPassword, setShowPassword] = useState(false);
 
   return (
-    <form action={action} className="space-y-3.5 w-full">
+    <form action={action} className="space-y-3 w-full">
+      {resetSuccess && !error && (
+        <p className="text-xs text-[#4b8a10] text-center font-medium bg-[#f4fce8] border border-[#c7ef8a] rounded-full py-1.5 px-3">
+          Password updated successfully. Please log in.
+        </p>
+      )}
       <input
         id="email"
         name="email"
@@ -50,6 +56,15 @@ export function CenterLoginForm() {
             </svg>
           )}
         </button>
+      </div>
+
+      <div className="flex justify-end px-2">
+        <Link
+          href="/center-admin/forgot-password"
+          className="text-xs text-[#6cb821] hover:text-[#559915] font-semibold hover:underline"
+        >
+          Forgot password?
+        </Link>
       </div>
 
       {error && (

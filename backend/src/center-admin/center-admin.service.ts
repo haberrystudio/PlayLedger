@@ -555,6 +555,243 @@ export class CenterAdminService {
     );
   }
 
+  async requestPasswordResetOtp(body: unknown) {
+    const input = body as { email?: unknown } | null;
+    if (typeof input?.email !== 'string') {
+      throw new BadRequestException('Email address is required.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Please enter a valid email address.');
+    }
+
+    this.limitAttempts(email);
+
+    const admin = await this.prisma.centerAdmin.findUnique({
+      where: { email },
+      include: {
+        venue: { select: { id: true, name: true } },
+      },
+    });
+
+    if (!admin) {
+      throw new NotFoundException('No PlayLedger account found for this email address.');
+    }
+    if (!admin.enabled) {
+      throw new ForbiddenException(
+        'This account is disabled. Please contact your center owner or support.',
+      );
+    }
+
+    const otp = randomInt(100000, 1000000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    const otpRow = await this.prisma.emailOtp.create({
+      data: {
+        email,
+        purpose: 'center_password_reset',
+        codeHash: digest(`${otp}:${email}`),
+        payload: {
+          adminId: admin.id,
+          venueId: admin.venueId,
+          name: admin.name,
+          centerName: admin.venue.name,
+        },
+        expiresAt,
+      },
+    });
+
+    try {
+      await this.mailer.sendPasswordResetOtp({
+        to: email,
+        otp,
+        centerName: admin.venue.name,
+        adminName: admin.name,
+      });
+    } catch (err) {
+      await this.prisma.emailOtp.delete({ where: { id: otpRow.id } }).catch(() => undefined);
+      throw err;
+    }
+
+    await this.prisma.emailOtp.deleteMany({
+      where: {
+        email,
+        purpose: 'center_password_reset',
+        usedAt: null,
+        id: { not: otpRow.id },
+      },
+    });
+
+    return {
+      otpSent: true,
+      email,
+      expiresInSeconds: 600,
+    };
+  }
+
+  async verifyPasswordResetOtp(body: unknown) {
+    const input = body as { email?: unknown; otp?: unknown } | null;
+    if (typeof input?.email !== 'string' || typeof input?.otp !== 'string') {
+      throw new BadRequestException('Email and 6-digit OTP are required.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const otp = input.otp.trim();
+    if (!email || !/^\d{6}$/.test(otp)) {
+      throw new BadRequestException('Enter a valid 6-digit OTP code.');
+    }
+
+    const record = await this.prisma.emailOtp.findFirst({
+      where: { email, purpose: 'center_password_reset', usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record || record.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('OTP expired or not found. Please request a new code.');
+    }
+
+    if (record.attempts >= 5) {
+      throw new BadRequestException('Too many incorrect OTP attempts. Please request a new code.');
+    }
+
+    const expected = Buffer.from(record.codeHash, 'hex');
+    const actual = Buffer.from(digest(`${otp}:${email}`), 'hex');
+    const match = expected.length === actual.length && timingSafeEqual(expected, actual);
+
+    if (!match) {
+      await this.prisma.emailOtp.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new BadRequestException('Invalid verification code. Please try again.');
+    }
+
+    const draft = record.payload as {
+      adminId: string;
+      venueId: string;
+      name: string;
+      centerName: string;
+    };
+
+    const resetToken = randomBytes(32).toString('hex');
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.update({
+        where: { id: record.id },
+        data: { usedAt: now },
+      }),
+      this.prisma.emailOtp.deleteMany({
+        where: { email, purpose: 'center_password_reset_token', usedAt: null },
+      }),
+      this.prisma.emailOtp.create({
+        data: {
+          email,
+          purpose: 'center_password_reset_token',
+          codeHash: digest(`${resetToken}:${email}`),
+          payload: draft,
+          expiresAt,
+        },
+      }),
+    ]);
+
+    return {
+      verified: true,
+      resetToken,
+      email,
+      expiresInSeconds: 900,
+    };
+  }
+
+  async resetPasswordWithToken(body: unknown) {
+    const input = body as {
+      email?: unknown;
+      resetToken?: unknown;
+      newPassword?: unknown;
+    } | null;
+
+    if (
+      typeof input?.email !== 'string' ||
+      typeof input?.resetToken !== 'string' ||
+      typeof input?.newPassword !== 'string'
+    ) {
+      throw new BadRequestException('Email, reset token, and new password are required.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const resetToken = input.resetToken.trim();
+    const newPassword = input.newPassword;
+
+    if (!email || !/^[a-f0-9]{64}$/.test(resetToken)) {
+      throw new BadRequestException('Invalid password reset session.');
+    }
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      throw new BadRequestException('Password must be 8-128 characters.');
+    }
+
+    const record = await this.prisma.emailOtp.findFirst({
+      where: { email, purpose: 'center_password_reset_token', usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record || record.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'Your password reset session has expired. Please request a new OTP.',
+      );
+    }
+
+    const expected = Buffer.from(record.codeHash, 'hex');
+    const actual = Buffer.from(digest(`${resetToken}:${email}`), 'hex');
+    const match = expected.length === actual.length && timingSafeEqual(expected, actual);
+
+    if (!match) {
+      throw new BadRequestException('Invalid password reset session.');
+    }
+
+    const admin = await this.prisma.centerAdmin.findUnique({
+      where: { email },
+      include: { venue: { select: { id: true, name: true } } },
+    });
+    if (!admin || !admin.enabled) {
+      throw new NotFoundException('Account not found or disabled.');
+    }
+
+    const passwordHash = await hashPassword(newPassword);
+    const now = new Date();
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.update({
+        where: { id: record.id },
+        data: { usedAt: now },
+      }),
+      this.prisma.centerAdmin.update({
+        where: { id: admin.id },
+        data: { passwordHash },
+      }),
+      this.prisma.centerSession.deleteMany({
+        where: { adminId: admin.id },
+      }),
+      this.prisma.auditEvent.create({
+        data: {
+          actorEmail: email,
+          actorRole: 'Center Admin',
+          action: 'center_admin.password_reset',
+          entityType: 'CenterAdmin',
+          entityId: admin.id,
+          details: `Completed OTP-verified password reset for ${email} (${admin.venue.name}).`,
+          reason: 'Self-serve OTP-verified Center Admin password reset',
+        },
+      }),
+    ]);
+
+    return {
+      reset: true,
+      email,
+    };
+  }
+
   async logout(authorization?: string) {
     await this.prisma.centerSession.deleteMany({
       where: { tokenHash: sessionDigest(authorization) },

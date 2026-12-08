@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { centerAdminRequest, centerSessionCookie } from "./api";
+import { centerAdminRequest, centerResetCookie, centerSessionCookie } from "./api";
 
 async function requireCenterToken() {
   const token = (await cookies()).get(centerSessionCookie)?.value;
@@ -165,6 +165,129 @@ export async function verifyRegisterOtpAction(data: {
     maxAge: session.maxAge,
   });
   redirect("/center-admin");
+}
+
+export async function requestForgotPasswordOtpAction(data: {
+  email: string;
+}): Promise<
+  | { ok: true; otpSent: boolean; email: string; expiresInSeconds: number }
+  | { ok: false; error: string }
+> {
+  try {
+    const response = await centerAdminRequest(
+      "forgot-password/request-otp",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      },
+      25_000
+    );
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      return {
+        ok: false,
+        error: msg || "Could not send password reset OTP.",
+      };
+    }
+    const payload = (await response.json()) as {
+      otpSent: boolean;
+      email: string;
+      expiresInSeconds: number;
+    };
+    return { ok: true, ...payload };
+  } catch {
+    return {
+      ok: false,
+      error: "Unable to reach the server to send OTP. Please try again.",
+    };
+  }
+}
+
+export async function verifyForgotPasswordOtpAction(data: {
+  email: string;
+  otp: string;
+}): Promise<{ ok: false; error: string } | void> {
+  let verified: { verified: boolean; resetToken: string; email: string; expiresInSeconds: number };
+  try {
+    const response = await centerAdminRequest("forgot-password/verify-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      return { ok: false, error: msg || "Invalid or expired OTP code." };
+    }
+    verified = await response.json();
+  } catch {
+    return {
+      ok: false,
+      error: "Unable to verify OTP right now. Please try again.",
+    };
+  }
+
+  (await cookies()).set(
+    centerResetCookie,
+    JSON.stringify({ email: verified.email, token: verified.resetToken }),
+    {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: verified.expiresInSeconds || 900,
+    }
+  );
+  redirect("/center-admin/reset-password");
+}
+
+export async function resetCenterPasswordAction(data: {
+  newPassword: string;
+}): Promise<{ ok: false; error: string } | void> {
+  const store = await cookies();
+  const raw = store.get(centerResetCookie)?.value;
+  let parsed: { email?: string; token?: string } | null = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!parsed?.email || !parsed?.token) {
+    return {
+      ok: false,
+      error: "Your password reset session has expired. Please request a new OTP.",
+    };
+  }
+
+  try {
+    const response = await centerAdminRequest("reset-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: parsed.email,
+        resetToken: parsed.token,
+        newPassword: data.newPassword,
+      }),
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      const msg = Array.isArray(err.message) ? err.message.join(", ") : err.message;
+      return { ok: false, error: msg || "Could not update password." };
+    }
+  } catch {
+    return {
+      ok: false,
+      error: "Unable to update password right now. Please try again.",
+    };
+  }
+
+  store.delete(centerResetCookie);
+  redirect("/center-admin/login?reset=1");
 }
 
 export async function centerSignOut() {

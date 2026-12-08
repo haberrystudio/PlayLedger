@@ -51,6 +51,27 @@ export class CenterAdminController {
     return this.centerAdmin.register();
   }
 
+  @Post('forgot-password/request-otp')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  requestPasswordResetOtp(@Body() body: unknown) {
+    return this.centerAdmin.requestPasswordResetOtp(body);
+  }
+
+  @Post('forgot-password/verify-otp')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  verifyPasswordResetOtp(@Body() body: unknown) {
+    return this.centerAdmin.verifyPasswordResetOtp(body);
+  }
+
+  @Post('reset-password')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  resetPasswordWithToken(@Body() body: unknown) {
+    return this.centerAdmin.resetPasswordWithToken(body);
+  }
+
   @Post('logout')
   @HttpCode(204)
   logout(@Headers('authorization') authorization?: string) {

@@ -6,6 +6,8 @@ export const centerSessionCookie = "haberry_center_session";
 const PUBLIC_CENTER_ROUTES = new Set([
   "/center-admin/login",
   "/center-admin/register",
+  "/center-admin/forgot-password",
+  "/center-admin/reset-password",
 ]);
 
 export function proxy(request: NextRequest) {

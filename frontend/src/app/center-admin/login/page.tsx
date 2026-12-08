@@ -7,7 +7,11 @@ import { AuthStudioScene } from "../components/auth-studio-scene";
 
 export const instant = false;
 
-export default async function CenterAdminLogin() {
+export default async function CenterAdminLogin({
+  searchParams,
+}: {
+  searchParams: Promise<{ reset?: string }>;
+}) {
   const cookieStore = await cookies();
   const token = cookieStore.get(centerSessionCookie)?.value;
 
@@ -19,6 +23,9 @@ export default async function CenterAdminLogin() {
       redirect("/center-admin");
     }
   }
+
+  const params = await searchParams;
+  const resetSuccess = params?.reset === "1";
 
   return (
     <main className="h-dvh w-full grid grid-cols-1 lg:grid-cols-12 bg-[#c7ef8a] overflow-hidden">
@@ -48,7 +55,7 @@ export default async function CenterAdminLogin() {
               Sign in to manage your gaming center &amp; 2D floor plan
             </p>
 
-            <CenterLoginForm />
+            <CenterLoginForm resetSuccess={resetSuccess} />
 
             <p className="text-[11px] text-zinc-400 text-center mt-4 max-w-xs leading-snug">
               Protected by PlayLedger Center Isolation &amp;{" "}
@@ -56,24 +63,14 @@ export default async function CenterAdminLogin() {
             </p>
           </div>
 
-          <div className="pt-2 space-y-1.5 text-center text-xs text-zinc-500 shrink-0">
-            <div>
-              Don&apos;t have an account?{" "}
-              <Link
-                href="/center-admin/register"
-                className="text-[#6cb821] hover:text-[#559915] font-semibold hover:underline"
-              >
-                Create account
-              </Link>
-            </div>
-            <div>
-              <Link
-                href="/super-admin/login"
-                className="text-zinc-400 hover:text-zinc-700 text-[11px] font-medium hover:underline"
-              >
-                Platform Super Admin Sign-in →
-              </Link>
-            </div>
+          <div className="pt-2 text-center text-xs text-zinc-500 shrink-0">
+            Don&apos;t have an account?{" "}
+            <Link
+              href="/center-admin/register"
+              className="text-[#6cb821] hover:text-[#559915] font-semibold hover:underline"
+            >
+              Create account
+            </Link>
           </div>
         </section>
       </div>

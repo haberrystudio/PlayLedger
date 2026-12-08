@@ -1,4 +1,5 @@
 export const centerSessionCookie = "haberry_center_session";
+export const centerResetCookie = "haberry_center_reset";
 
 export async function centerAdminRequest(
   path: string,

@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { CenterAdminService } from './center-admin.service';
 
@@ -111,6 +111,111 @@ describe('CenterAdminService OTP registration', () => {
     expect(verified.admin.venueName).toBe('PlayArena BLR');
     expect(mockTx.emailOtp.update).toHaveBeenCalled();
     expect(mockTx.centerAdmin.create).toHaveBeenCalled();
+  });
+
+  it('checks email availability, sends reset OTP, verifies OTP, and resets password', async () => {
+    const rows: any[] = [];
+    let sentResetOtp = '';
+    const updatedPasswords: string[] = [];
+
+    const mockPrisma: any = {
+      centerAdmin: {
+        findUnique: jest.fn(async ({ where }) =>
+          where.email === 'rohan@playarena.in'
+            ? {
+                id: 'ca-1',
+                name: 'Rohan',
+                email: 'rohan@playarena.in',
+                venueId: 'venue-1',
+                enabled: true,
+                venue: { id: 'venue-1', name: 'PlayArena BLR' },
+              }
+            : null,
+        ),
+        update: jest.fn(async ({ data }) => {
+          updatedPasswords.push(data.passwordHash);
+          return {};
+        }),
+      },
+      centerSession: {
+        deleteMany: jest.fn(async () => ({ count: 1 })),
+      },
+      auditEvent: {
+        create: jest.fn(async () => ({})),
+      },
+      emailOtp: {
+        create: jest.fn(async ({ data }) => {
+          const row = { id: `row-${rows.length + 1}`, attempts: 0, usedAt: null, ...data };
+          rows.push(row);
+          return row;
+        }),
+        findFirst: jest.fn(async ({ where }) => {
+          const matching = rows.filter(
+            (r) => r.email === where.email && r.purpose === where.purpose && r.usedAt === null,
+          );
+          return matching[matching.length - 1] ?? null;
+        }),
+        update: jest.fn(async ({ where, data }) => {
+          const target = rows.find((r) => r.id === where.id);
+          if (target) {
+            if (data.attempts?.increment) target.attempts += data.attempts.increment;
+            if (data.usedAt) target.usedAt = data.usedAt;
+          }
+          return target;
+        }),
+        deleteMany: jest.fn(async ({ where }) => {
+          for (const r of rows) {
+            if (
+              r.email === where.email &&
+              r.purpose === where.purpose &&
+              r.usedAt === null &&
+              (!where.id?.not || r.id !== where.id.not)
+            ) {
+              r.usedAt = new Date();
+            }
+          }
+          return { count: 1 };
+        }),
+        delete: jest.fn(async () => ({})),
+      },
+      $transaction: jest.fn(async (ops: any[]) => Promise.all(ops)),
+    };
+
+    const mockMailer: any = {
+      sendPasswordResetOtp: jest.fn(async (params) => {
+        sentResetOtp = params.otp;
+      }),
+    };
+
+    const service = new CenterAdminService(mockPrisma, mockMailer);
+
+    await expect(
+      service.requestPasswordResetOtp({ email: 'unknown@playarena.in' }),
+    ).rejects.toThrow(NotFoundException);
+
+    const reqRes = await service.requestPasswordResetOtp({ email: 'rohan@playarena.in' });
+    expect(reqRes.otpSent).toBe(true);
+    expect(sentResetOtp).toMatch(/^\d{6}$/);
+
+    await expect(
+      service.verifyPasswordResetOtp({ email: 'rohan@playarena.in', otp: '111111' }),
+    ).rejects.toThrow(BadRequestException);
+
+    const verifyRes = await service.verifyPasswordResetOtp({
+      email: 'rohan@playarena.in',
+      otp: sentResetOtp,
+    });
+    expect(verifyRes.verified).toBe(true);
+    expect(verifyRes.resetToken).toMatch(/^[a-f0-9]{64}$/);
+
+    const resetRes = await service.resetPasswordWithToken({
+      email: 'rohan@playarena.in',
+      resetToken: verifyRes.resetToken,
+      newPassword: 'NewPassword@123',
+    });
+    expect(resetRes.reset).toBe(true);
+    expect(updatedPasswords.length).toBe(1);
+    expect(mockPrisma.centerSession.deleteMany).toHaveBeenCalled();
   });
 });
 

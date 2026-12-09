@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { superAdminRequest, sessionCookie } from "./api";
+import { sessionCookie, superAdminLogout } from "@/services";
 
 export async function signOut() {
   const jar = await cookies();
@@ -10,10 +10,7 @@ export async function signOut() {
   let failed = false;
   if (token) {
     try {
-      const response = await superAdminRequest("logout", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const response = await superAdminLogout(token);
       failed = !response.ok && response.status !== 401;
     } catch {
       failed = true;

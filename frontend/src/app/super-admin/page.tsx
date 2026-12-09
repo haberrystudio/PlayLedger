@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { superAdminRequest, sessionCookie } from "./api";
+import { fetchPlatformDashboardSnapshot, sessionCookie } from "@/services";
 import { DashboardView } from "./dashboard-view";
 
 export const instant = false;
@@ -9,41 +9,20 @@ export default async function SuperAdmin() {
   const token = (await cookies()).get(sessionCookie)?.value;
   if (!token) redirect("/super-admin/login");
 
-  const headers = { Authorization: `Bearer ${token}` };
+  const {
+    unauthorized,
+    overview,
+    organizations,
+    subscriptions,
+    venues,
+    devices,
+    auditEvents,
+    releases,
+    platformAdmins,
+    centerAdmins,
+  } = await fetchPlatformDashboardSnapshot(token);
 
-  const [
-    overviewRes,
-    orgsRes,
-    subsRes,
-    venuesRes,
-    devicesRes,
-    auditRes,
-    releasesRes,
-    platformAdminsRes,
-    centerAdminsRes,
-  ] = await Promise.all([
-    superAdminRequest("overview", { headers }).catch(() => null),
-    superAdminRequest("organizations", { headers }).catch(() => null),
-    superAdminRequest("subscriptions", { headers }).catch(() => null),
-    superAdminRequest("venues", { headers }).catch(() => null),
-    superAdminRequest("devices", { headers }).catch(() => null),
-    superAdminRequest("audit", { headers }).catch(() => null),
-    superAdminRequest("releases", { headers }).catch(() => null),
-    superAdminRequest("platform-admins", { headers }).catch(() => null),
-    superAdminRequest("center-admins", { headers }).catch(() => null),
-  ]);
-
-  if (overviewRes?.status === 401) redirect("/super-admin/login");
-
-  const overview = overviewRes?.ok ? await overviewRes.json() : null;
-  const organizations = orgsRes?.ok ? await orgsRes.json() : [];
-  const subscriptions = subsRes?.ok ? await subsRes.json() : [];
-  const venues = venuesRes?.ok ? await venuesRes.json() : [];
-  const devices = devicesRes?.ok ? await devicesRes.json() : [];
-  const auditEvents = auditRes?.ok ? await auditRes.json() : [];
-  const releases = releasesRes?.ok ? await releasesRes.json() : [];
-  const platformAdmins = platformAdminsRes?.ok ? await platformAdminsRes.json() : [];
-  const centerAdmins = centerAdminsRes?.ok ? await centerAdminsRes.json() : [];
+  if (unauthorized) redirect("/super-admin/login");
 
   if (!overview) {
     return (

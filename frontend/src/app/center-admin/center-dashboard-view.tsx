@@ -6,11 +6,23 @@ import { useRouter } from "next/navigation";
 import { CenterSidebar } from "./components/sidebar";
 import { FloorPlanEditor, type FloorStation } from "./components/floor-plan-editor";
 import { BillingSlipModal, formatDuration } from "./components/billing-slip-modal";
+import { CounterPosPanel } from "./components/pos-panel";
 import {
+  BookingsQueuePanel,
+  EquipmentPanel,
+  InventoryPanel,
+  PlayersPassesPanel,
+  RatesPoliciesPanel,
+  ReportsMorePanel,
+  ShiftsCashPanel,
+} from "./components/operations-panels";
+import {
+  addSessionExtraAction,
   centerSignOut,
   createBranchCenterAction,
   createStationAction,
   deleteStationAction,
+  extendSessionAction,
   pauseSessionAction,
   resumeSessionAction,
   saveFloorPlanAction,
@@ -18,6 +30,7 @@ import {
   startSessionAction,
   stopSessionAction,
   switchBranchCenterAction,
+  transferStationAction,
   updateCenterSettingsAction,
   updateStationAction,
 } from "./actions";
@@ -41,6 +54,17 @@ interface CenterDashboardProps {
     recentSessions: any[];
     billingSlips: any[];
     openShift: any;
+    products?: any[];
+    rateRules?: any[];
+    bookings?: any[];
+    queueEntries?: any[];
+    customerProfiles?: any[];
+    playerPasses?: any[];
+    stockMovements?: any[];
+    equipmentIssues?: any[];
+    shifts?: any[];
+    tournaments?: any[];
+    offlineSyncLogs?: any[];
   };
 }
 
@@ -94,19 +118,34 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const [isAddCenterOpen, setIsAddCenterOpen] = useState(false);
   const [branchForm, setBranchForm] = useState({ name: "", district: "", state: "", phone: "" });
 
-  const [activeNav, setActiveNav] = useState("Live Desk");
+  const [activeNav, setActiveNav] = useState("Live Floor");
+  const [liveViewMode, setLiveViewMode] = useState<"grid" | "map">("grid");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
   // Filters
-  const [availabilityFilter, setAvailabilityFilter] = useState<"all" | "ready" | "active">("all");
+  const [availabilityFilter, setAvailabilityFilter] = useState<
+    "all" | "ready" | "active" | "finishing_soon" | "maintenance"
+  >("all");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
+  const [floorFilter, setFloorFilter] = useState<string>("ALL");
+  const [zoneFilter, setZoneFilter] = useState<string>("ALL");
+  const [gameFilter, setGameFilter] = useState<string>("");
 
-  // Modals
+  // Modals & Station Detail Drawer actions
   const [startStation, setStartStation] = useState<FloorStation | null>(null);
-  const [startForm, setStartForm] = useState({ customerName: "", customerPhone: "", durationMinutes: 60 });
+  const [startForm, setStartForm] = useState({
+    customerName: "",
+    customerPhone: "",
+    durationMinutes: 60,
+    sessionMode: "countdown",
+    playerCount: 1,
+    extraControllers: 0,
+  });
   const [detailSession, setDetailSession] = useState<any | null>(null);
+  const [detailProductId, setDetailProductId] = useState<string>("");
+  const [detailTransferId, setDetailTransferId] = useState<string>("");
   const [activeSlip, setActiveSlip] = useState<any | null>(null);
 
   // Station Create / Edit
@@ -144,11 +183,30 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   };
 
   const stationTypes = Array.from(new Set(stations.map((s) => s.stationType)));
+  const floorOptions = Array.from(new Set(stations.map((s: any) => s.floorName || "Ground Floor")));
+  const zoneOptions = Array.from(new Set(stations.map((s: any) => s.zoneName || "Main Hall")));
+  const products = data.products || [];
 
-  const filteredStations = stations.filter((s) => {
+  const filteredStations = stations.filter((s: any) => {
+    const liveSess = s.sessions?.[0];
+    const timers = liveSess ? computeLiveTimers(liveSess, nowMs) : null;
+    const isCountdown = liveSess && liveSess.sessionMode !== "open" && liveSess.durationMinutes > 0;
+    const remainingSec =
+      isCountdown && timers ? Math.max(0, liveSess.durationMinutes * 60 - timers.activeSeconds) : null;
+
     if (availabilityFilter === "ready" && s.status !== "ready") return false;
     if (availabilityFilter === "active" && !["occupied", "paused"].includes(s.status)) return false;
+    if (availabilityFilter === "maintenance" && s.status !== "maintenance") return false;
+    if (availabilityFilter === "finishing_soon" && (remainingSec === null || remainingSec > 900)) return false;
     if (typeFilter !== "ALL" && s.stationType !== typeFilter) return false;
+    if (floorFilter !== "ALL" && (s.floorName || "Ground Floor") !== floorFilter) return false;
+    if (zoneFilter !== "ALL" && (s.zoneName || "Main Hall") !== zoneFilter) return false;
+    if (gameFilter.trim()) {
+      const q = gameFilter.trim().toLowerCase();
+      const gamesText = Array.isArray(s.assignedGames) ? s.assignedGames.join(" ").toLowerCase() : "";
+      const hay = `${s.name} ${s.specs || ""} ${gamesText}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 
@@ -159,13 +217,71 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       try {
         await startSessionAction({
           stationId: startStation.id,
-          customerName: startForm.customerName,
+          customerName: startForm.customerName || "Walk-in Guest",
           customerPhone: startForm.customerPhone,
-          durationMinutes: Number(startForm.durationMinutes),
+          durationMinutes: startForm.sessionMode === "open" ? 0 : Number(startForm.durationMinutes),
+          sessionMode: startForm.sessionMode,
+          playerCount: Number(startForm.playerCount || 1),
+          extraControllers: Number(startForm.extraControllers || 0),
         });
         setStartStation(null);
-        setStartForm({ customerName: "", customerPhone: "", durationMinutes: 60 });
+        setStartForm({
+          customerName: "",
+          customerPhone: "",
+          durationMinutes: 60,
+          sessionMode: "countdown",
+          playerCount: 1,
+          extraControllers: 0,
+        });
         notify("ok", `Session started on ${startStation.name}.`);
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
+  const handleExtendSession = (sessionId: string, extraMinutes: number) => {
+    startTransition(async () => {
+      try {
+        await extendSessionAction(sessionId, extraMinutes);
+        notify("ok", `Extended session by +${extraMinutes} mins.`);
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
+  const handleAddController = (sessionId: string) => {
+    startTransition(async () => {
+      try {
+        await addSessionExtraAction(sessionId, { extraControllersDelta: 1 });
+        notify("ok", "Added +1 extra controller to session.");
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
+  const handleAddDrink = (sessionId: string, productId: string) => {
+    if (!productId) return;
+    startTransition(async () => {
+      try {
+        await addSessionExtraAction(sessionId, { productId, quantity: 1 });
+        notify("ok", "Added item to session & deducted stock.");
+      } catch (err: any) {
+        notify("err", err.message);
+      }
+    });
+  };
+
+  const handleTransferStation = (sessionId: string, targetStationId: string) => {
+    if (!targetStationId) return;
+    startTransition(async () => {
+      try {
+        await transferStationAction(sessionId, { targetStationId });
+        setDetailSession(null);
+        setDetailTransferId("");
+        notify("ok", "Player moved to new station; prior segment rate retained.");
       } catch (err: any) {
         notify("err", err.message);
       }
@@ -448,22 +564,40 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           {/* ========================================================= */}
           {/* 1. LIVE DESK & TIMERS */}
           {/* ========================================================= */}
-          {activeNav === "Live Desk" && (
+          {/* 1. LIVE FLOOR (GRID + INTERACTIVE 2D MAP) */}
+          {/* ========================================================= */}
+          {activeNav === "Live Floor" && (
             <div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
                 <div>
-                  <h1 className="text-2xl font-bold text-white tracking-tight">Live Station Desk</h1>
+                  <h1 className="text-2xl font-bold text-white tracking-tight">Live Floor</h1>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Start, pause, resume, or stop sessions with automatic pause-time exclusion &amp; INR billing slips
+                    Monitor free stations, active timers, finishing soon alerts, and bills awaiting payment
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="period-toggle">
+                    <button
+                      type="button"
+                      onClick={() => setLiveViewMode("grid")}
+                      className={`period-toggle-btn ${liveViewMode === "grid" ? "period-toggle-active" : ""}`}
+                    >
+                      Station Grid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLiveViewMode("map")}
+                      className={`period-toggle-btn ${liveViewMode === "map" ? "period-toggle-active" : ""}`}
+                    >
+                      2D Floor Map
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setActiveNav("Floor Plan")}
+                    onClick={() => setActiveNav("Floor Editor")}
                     className="dropdown-pill"
                   >
-                    🗺 Open 2D Floor Map
+                    Floor Editor
                   </button>
                   <button
                     type="button"
@@ -473,13 +607,34 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     }}
                     className="share-btn"
                   >
-                    + Add Custom Station
+                    + Add Station
                   </button>
                 </div>
               </div>
 
+              {/* AWAITING PAYMENT QUICK BANNER */}
+              {kpis.unpaidSlipsCount > 0 && (
+                <div className="mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs">
+                  <div>
+                    <span className="font-bold text-amber-300">
+                      {kpis.unpaidSlipsCount} bill{kpis.unpaidSlipsCount > 1 ? "s" : ""} awaiting payment
+                    </span>
+                    <span className="text-zinc-300 ml-2">
+                      Stations are already released for the next players.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav("Counter POS")}
+                    className="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-bold shrink-0"
+                  >
+                    Collect in Counter POS →
+                  </button>
+                </div>
+              )}
+
               {/* KPI SUMMARY ROW */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5">
                 <div className="panel-card p-3 border-zinc-800/80">
                   <span className="text-[11px] text-zinc-400 font-medium">Available Now</span>
                   <div className="text-xl font-bold text-emerald-400 mt-1">{kpis.readyStations} Ready</div>
@@ -496,83 +651,131 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   <span className="text-[10px] text-zinc-500">Excluded from billing</span>
                 </div>
                 <div className="panel-card p-3 border-zinc-800/80">
-                  <span className="text-[11px] text-zinc-400 font-medium">Slips Collected</span>
+                  <span className="text-[11px] text-zinc-400 font-medium">Collected Today</span>
                   <div className="text-xl font-bold text-white mt-1">₹{Number(kpis.todayRevenueInr).toLocaleString("en-IN")}</div>
-                  <span className="text-[10px] text-emerald-400">Settled INR</span>
+                  <span className="text-[10px] text-emerald-400">Cash + UPI + Card</span>
                 </div>
                 <div className="panel-card p-3 border-zinc-800/80">
-                  <span className="text-[11px] text-zinc-400 font-medium">Unpaid Slips</span>
+                  <span className="text-[11px] text-zinc-400 font-medium">Awaiting Payment</span>
                   <div className={`text-xl font-bold mt-1 ${kpis.unpaidSlipsCount > 0 ? "text-amber-400" : "text-zinc-300"}`}>
-                    {kpis.unpaidSlipsCount} Pending
+                    {kpis.unpaidSlipsCount} Bills
                   </div>
-                  <span className="text-[10px] text-zinc-500">Checkout queue</span>
+                  <span className="text-[10px] text-zinc-500">Counter POS queue</span>
                 </div>
               </div>
 
               {/* FILTERS */}
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <div className="period-toggle">
-                  <button
-                    type="button"
-                    onClick={() => setAvailabilityFilter("all")}
-                    className={`period-toggle-btn ${availabilityFilter === "all" ? "period-toggle-active" : ""}`}
-                  >
-                    All ({stations.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAvailabilityFilter("ready")}
-                    className={`period-toggle-btn ${availabilityFilter === "ready" ? "period-toggle-active" : ""}`}
-                  >
-                    Available ({kpis.readyStations})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAvailabilityFilter("active")}
-                    className={`period-toggle-btn ${availabilityFilter === "active" ? "period-toggle-active" : ""}`}
-                  >
-                    In Progress ({kpis.activeSessionsCount})
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => setTypeFilter("ALL")}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                      typeFilter === "ALL" ? "bg-zinc-100 text-zinc-900 border-white" : "bg-zinc-900 text-zinc-400 border-zinc-800"
-                    }`}
-                  >
-                    All Types
-                  </button>
-                  {stationTypes.map((tp) => (
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="period-toggle flex-wrap">
+                  {(
+                    [
+                      ["all", `All (${stations.length})`],
+                      ["ready", `Available (${kpis.readyStations})`],
+                      ["active", `Running/Paused (${kpis.activeSessionsCount})`],
+                      ["finishing_soon", "Finishing Soon"],
+                      ["maintenance", "Maintenance"],
+                    ] as const
+                  ).map(([val, label]) => (
                     <button
-                      key={tp}
+                      key={val}
                       type="button"
-                      onClick={() => setTypeFilter(tp)}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                        typeFilter === tp ? "bg-orange-500 text-white border-orange-500" : "bg-zinc-900 text-zinc-300 border-zinc-800"
-                      }`}
+                      onClick={() => setAvailabilityFilter(val)}
+                      className={`period-toggle-btn ${availabilityFilter === val ? "period-toggle-active" : ""}`}
                     >
-                      {tp}
+                      {label}
                     </button>
                   ))}
                 </div>
+
+                <div className="flex items-center gap-2 flex-wrap text-xs">
+                  <select
+                    value={typeFilter}
+                    onChange={(e) => setTypeFilter(e.target.value)}
+                    className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-zinc-200"
+                  >
+                    <option value="ALL">All Types</option>
+                    {stationTypes.map((tp) => (
+                      <option key={tp} value={tp}>{tp}</option>
+                    ))}
+                  </select>
+                  {floorOptions.length > 1 && (
+                    <select
+                      value={floorFilter}
+                      onChange={(e) => setFloorFilter(e.target.value)}
+                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-zinc-200"
+                    >
+                      <option value="ALL">All Floors</option>
+                      {floorOptions.map((fl) => (
+                        <option key={fl} value={fl}>{fl}</option>
+                      ))}
+                    </select>
+                  )}
+                  {zoneOptions.length > 1 && (
+                    <select
+                      value={zoneFilter}
+                      onChange={(e) => setZoneFilter(e.target.value)}
+                      className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-zinc-200"
+                    >
+                      <option value="ALL">All Zones</option>
+                      {zoneOptions.map((zn) => (
+                        <option key={zn} value={zn}>{zn}</option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    type="text"
+                    value={gameFilter}
+                    onChange={(e) => setGameFilter(e.target.value)}
+                    placeholder="Filter by game or station..."
+                    className="bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-white w-44"
+                  />
+                </div>
               </div>
 
-              {/* STATIONS GRID */}
-              {filteredStations.length === 0 ? (
+              {/* EMPTY STATE OR LIVE VIEWS */}
+              {stations.length === 0 ? (
+                <div className="panel-card text-center py-12 space-y-3">
+                  <h2 className="text-lg font-bold text-white">Add your first station</h2>
+                  <p className="text-xs text-zinc-400 max-w-md mx-auto">
+                    Create a PS5, PS4, Gaming PC, VR pod, Billiards table, or Carrom board with 30-minute and hourly INR rates to start taking players immediately.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingStation(null);
+                      setIsStationModalOpen(true);
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+                  >
+                    + Add your first station
+                  </button>
+                </div>
+              ) : liveViewMode === "map" ? (
+                <FloorPlanEditor
+                  initialFloorPlan={center.floorPlan}
+                  stations={filteredStations}
+                  isPending={isPending}
+                  onSave={handleSaveFloorPlan}
+                  onStationClickLive={(st) => {
+                    if (st.status === "ready") setStartStation(st);
+                    else if (st.sessions?.[0]) setDetailSession({ ...st.sessions[0], station: st });
+                  }}
+                />
+              ) : filteredStations.length === 0 ? (
                 <div className="panel-card text-center py-10 text-zinc-400 text-xs">
-                  No stations match this filter. Click &ldquo;+ Add Custom Station&rdquo; to create PS5, PS4, Billiards, or Carrom stations.
+                  No stations match these filters.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {filteredStations.map((st) => {
+                  {filteredStations.map((st: any) => {
                     const liveSess = st.sessions?.[0];
                     const timers = liveSess ? computeLiveTimers(liveSess, nowMs) : null;
                     const estInr = liveSess && timers
                       ? estimateInr(timers.activeSeconds, liveSess.hourlyRateInr, liveSess.halfHourRateInr, center.billingRule)
                       : 0;
+                    const isCountdown = liveSess && liveSess.sessionMode !== "open" && liveSess.durationMinutes > 0;
+                    const remainingSec =
+                      isCountdown && timers ? Math.max(0, liveSess.durationMinutes * 60 - timers.activeSeconds) : null;
 
                     return (
                       <div
@@ -588,7 +791,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                         <div>
                           <div className="flex items-start justify-between gap-2">
                             <div>
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="px-2 py-0.5 rounded bg-zinc-800 text-orange-400 text-[10px] font-bold uppercase tracking-wider border border-zinc-700">
                                   {st.stationType}
                                 </span>
@@ -603,11 +806,19 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                                           : "bg-zinc-800 text-zinc-400"
                                   }`}
                                 >
-                                  ● {st.status.toUpperCase()}
+                                  ● {st.status === "ready" ? "AVAILABLE" : st.status === "occupied" ? "RUNNING" : st.status.toUpperCase()}
                                 </span>
+                                {remainingSec !== null && remainingSec <= 900 && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/20 text-red-300">
+                                    Finishing soon
+                                  </span>
+                                )}
                               </div>
                               <h3 className="text-base font-bold text-white mt-2">{st.name}</h3>
-                              {st.specs && <p className="text-[11px] text-zinc-400 mt-0.5">{st.specs}</p>}
+                              <p className="text-[11px] text-zinc-400 mt-0.5">
+                                {st.floorName || "Ground Floor"} • {st.zoneName || "Main Hall"}
+                                {st.specs ? ` • ${st.specs}` : ""}
+                              </p>
                             </div>
                             <div className="text-right shrink-0">
                               <div className="text-xs font-bold text-white">₹{st.hourlyRateInr}/hr</div>
@@ -625,15 +836,17 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                                   onClick={() => setDetailSession({ ...liveSess, station: st })}
                                   className="text-[11px] text-orange-400 hover:underline font-semibold"
                                 >
-                                  Details →
+                                  Open Drawer →
                                 </button>
                               </div>
 
                               <div className="grid grid-cols-3 gap-2 pt-1 border-t border-zinc-800/70">
                                 <div>
-                                  <span className="text-[9px] uppercase text-zinc-500 block">Active Time</span>
+                                  <span className="text-[9px] uppercase text-zinc-500 block">
+                                    {remainingSec !== null ? "Remaining" : "Elapsed"}
+                                  </span>
                                   <span className="font-mono font-bold text-emerald-400 text-sm">
-                                    {formatDuration(timers.activeSeconds)}
+                                    {formatDuration(remainingSec !== null ? remainingSec : timers.activeSeconds)}
                                   </span>
                                 </div>
                                 <div>
@@ -643,7 +856,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                                   </span>
                                 </div>
                                 <div className="text-right">
-                                  <span className="text-[9px] uppercase text-zinc-500 block">Est. Bill</span>
+                                  <span className="text-[9px] uppercase text-zinc-500 block">Est. Charge</span>
                                   <span className="font-bold text-white text-sm">₹{estInr}</span>
                                 </div>
                               </div>
@@ -659,7 +872,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                               onClick={() => setStartStation(st)}
                               className="w-full py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition"
                             >
-                              ▶ Start Session
+                              ▶ Start Play
                             </button>
                           )}
 
@@ -679,7 +892,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                                 onClick={() => handleStopSession(liveSess.id)}
                                 className="flex-1 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-bold"
                               >
-                                ⏹ Stop &amp; Slip
+                                ⏹ End Play
                               </button>
                             </>
                           )}
@@ -700,7 +913,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                                 onClick={() => handleStopSession(liveSess.id)}
                                 className="flex-1 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-bold"
                               >
-                                ⏹ Stop &amp; Slip
+                                ⏹ End Play
                               </button>
                             </>
                           )}
@@ -712,7 +925,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                               onClick={() => handleToggleMaintenance(st)}
                               className="w-full py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold"
                             >
-                              Restore to Ready
+                              Restore to Available
                             </button>
                           )}
                         </div>
@@ -725,14 +938,39 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           )}
 
           {/* ========================================================= */}
-          {/* 2. 2D FLOOR PLAN EDITOR */}
+          {/* 2. COUNTER POS (BILLS, SPLIT TENDER, SHOP SALES) */}
           {/* ========================================================= */}
-          {activeNav === "Floor Plan" && (
+          {activeNav === "Counter POS" && (
+            <CounterPosPanel
+              bills={billingSlips}
+              products={products}
+              center={center}
+              onNotify={notify}
+              onPrintSlip={(slip: any) => setActiveSlip(slip)}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 3. BOOKINGS & WALK-IN QUEUE */}
+          {/* ========================================================= */}
+          {activeNav === "Bookings & Queue" && (
+            <BookingsQueuePanel
+              stations={stations}
+              bookings={data.bookings || []}
+              queue={data.queueEntries || []}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 4. 2D FLOOR PLAN EDITOR */}
+          {/* ========================================================= */}
+          {activeNav === "Floor Editor" && (
             <div>
               <div className="mb-4">
-                <h1 className="text-2xl font-bold text-white tracking-tight">2D Center Floor-Plan Editor</h1>
+                <h1 className="text-2xl font-bold text-white tracking-tight">2D Center Floor Editor</h1>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Draw rooms, gaming zones, walls, reception desks &amp; doors, place your stations on the grid, save, and operate live
+                  Add floors &amp; rooms, draw walls, place counters &amp; entrances, drag/resize/rotate/label stations, undo &amp; save
                 </p>
               </div>
               <FloorPlanEditor
@@ -749,128 +987,66 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           )}
 
           {/* ========================================================= */}
-          {/* 3. SESSIONS & BILLING SLIPS */}
+          {/* 5. PLAYERS & PASSES */}
           {/* ========================================================= */}
-          {activeNav === "Billing Slips" && (
-            <div className="space-y-6">
-              <div>
-                <h1 className="text-2xl font-bold text-white tracking-tight">Sessions &amp; Billing Slips</h1>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Inspect itemized billing slips, excluded pause durations, and settle unpaid customer bills
-                </p>
-              </div>
-
-              <div className="panel-card">
-                <h2 className="text-sm font-bold text-white mb-3">Issued Billing Slips ({billingSlips.length})</h2>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-zinc-800 text-zinc-400 font-medium">
-                        <th className="py-2.5 px-3">Slip #</th>
-                        <th className="py-2.5 px-3">Station &amp; Player</th>
-                        <th className="py-2.5 px-3">Wall Time</th>
-                        <th className="py-2.5 px-3">Paused Excl.</th>
-                        <th className="py-2.5 px-3">Billable Active</th>
-                        <th className="py-2.5 px-3">Total (₹)</th>
-                        <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800/60">
-                      {billingSlips.length === 0 ? (
-                        <tr>
-                          <td colSpan={8} className="py-6 text-center text-zinc-500">
-                            Stop any running session to issue its first billing slip.
-                          </td>
-                        </tr>
-                      ) : (
-                        billingSlips.map((slip: any) => (
-                          <tr key={slip.id} className="hover:bg-zinc-800/30">
-                            <td className="py-3 px-3 font-mono text-zinc-300">{slip.slipNumber}</td>
-                            <td className="py-3 px-3">
-                              <div className="font-semibold text-white">{slip.stationName} ({slip.stationType})</div>
-                              <div className="text-[10px] text-zinc-400">{slip.customerName}</div>
-                            </td>
-                            <td className="py-3 px-3 font-mono text-zinc-400">{formatDuration(slip.wallSeconds)}</td>
-                            <td className="py-3 px-3 font-mono text-amber-400">-{formatDuration(slip.pausedSeconds)}</td>
-                            <td className="py-3 px-3 font-mono text-emerald-400 font-semibold">{formatDuration(slip.activeSeconds)}</td>
-                            <td className="py-3 px-3 font-bold text-white">₹{Number(slip.totalInr).toLocaleString("en-IN")}</td>
-                            <td className="py-3 px-3">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                  slip.paymentStatus === "paid"
-                                    ? "bg-emerald-500/10 text-emerald-400"
-                                    : "bg-amber-500/10 text-amber-400"
-                                }`}
-                              >
-                                {slip.paymentStatus === "paid"
-                                  ? `PAID (${slip.paymentMethod.toUpperCase()})`
-                                  : "UNPAID"}
-                              </span>
-                            </td>
-                            <td className="py-3 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setActiveSlip(slip)}
-                                className="px-2.5 py-1 rounded-md bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-500/30 text-[11px] font-semibold"
-                              >
-                                {slip.paymentStatus === "paid" ? "View / Print Slip" : "Collect & Settle"}
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="panel-card">
-                <h2 className="text-sm font-bold text-white mb-3">Session History &amp; Pause Audit</h2>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-zinc-800 text-zinc-400 font-medium">
-                        <th className="py-2 px-3">Station</th>
-                        <th className="py-2 px-3">Player</th>
-                        <th className="py-2 px-3">Rate Snapshot</th>
-                        <th className="py-2 px-3">Status</th>
-                        <th className="py-2 px-3 text-right">Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-800/60">
-                      {recentSessions.map((sess: any) => (
-                        <tr key={sess.id} className="hover:bg-zinc-800/30">
-                          <td className="py-2.5 px-3 font-semibold text-white">
-                            {sess.station?.name} <span className="text-orange-400">({sess.station?.stationType})</span>
-                          </td>
-                          <td className="py-2.5 px-3 text-zinc-300">{sess.customerName}</td>
-                          <td className="py-2.5 px-3 text-zinc-400">₹{sess.halfHourRateInr}/30m • ₹{sess.hourlyRateInr}/hr</td>
-                          <td className="py-2.5 px-3 uppercase text-[10px] font-bold text-zinc-300">{sess.status}</td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setDetailSession(sess)}
-                              className="text-orange-400 hover:underline font-semibold"
-                            >
-                              Inspect →
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+          {activeNav === "Players & Passes" && (
+            <PlayersPassesPanel
+              customers={data.customerProfiles || []}
+              passes={data.playerPasses || []}
+              onNotify={notify}
+            />
           )}
 
           {/* ========================================================= */}
-          {/* 4. CUSTOM STATIONS & PRICING */}
+          {/* 6. INVENTORY */}
           {/* ========================================================= */}
-          {activeNav === "Stations & Pricing" && (
-            <div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+          {activeNav === "Inventory" && (
+            <InventoryPanel
+              products={products}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 7. EQUIPMENT */}
+          {/* ========================================================= */}
+          {activeNav === "Equipment" && (
+            <EquipmentPanel
+              stations={stations}
+              issues={data.equipmentIssues || []}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 8. SHIFTS & CASH */}
+          {/* ========================================================= */}
+          {activeNav === "Shifts & Cash" && (
+            <ShiftsCashPanel
+              openShift={data.openShift}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 9. REPORTS, TOURNAMENTS, DISPLAY & OFFLINE SYNC */}
+          {/* ========================================================= */}
+          {activeNav === "Reports & More" && (
+            <ReportsMorePanel
+              center={center}
+              centers={centers}
+              maxCenters={maxCenters}
+              tournaments={data.tournaments || []}
+              onNotify={notify}
+            />
+          )}
+
+          {/* ========================================================= */}
+          {/* 10. STATIONS & RATES */}
+          {/* ========================================================= */}
+          {activeNav === "Stations & Rates" && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h1 className="text-2xl font-bold text-white tracking-tight">Custom Stations &amp; INR Pricing</h1>
                   <p className="text-xs text-zinc-400 mt-0.5">
@@ -959,6 +1135,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   </table>
                 </div>
               </div>
+              <RatesPoliciesPanel
+                center={center}
+                rateRules={data.rateRules || []}
+                onNotify={notify}
+              />
             </div>
           )}
 
@@ -1082,26 +1263,27 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
             </div>
             <form onSubmit={handleStartSession} className="space-y-3">
               <div>
-                <label className="text-zinc-300 font-medium block mb-1">Player / Customer Name *</label>
+                <label className="text-zinc-300 font-medium block mb-1">Player / Guest Name *</label>
                 <input
                   type="text"
                   required
                   value={startForm.customerName}
                   onChange={(e) => setStartForm({ ...startForm, customerName: e.target.value })}
-                  placeholder="e.g. Aarav Kumar"
+                  placeholder="e.g. Aarav Kumar or Walk-in Guest"
                   className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white outline-none focus:border-orange-500"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="text-zinc-300 font-medium block mb-1">Phone (Optional)</label>
-                  <input
-                    type="text"
-                    value={startForm.customerPhone}
-                    onChange={(e) => setStartForm({ ...startForm, customerPhone: e.target.value })}
-                    placeholder="98XXXXXXXX"
+                  <label className="text-zinc-300 font-medium block mb-1">Mode</label>
+                  <select
+                    value={startForm.sessionMode}
+                    onChange={(e) => setStartForm({ ...startForm, sessionMode: e.target.value })}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                  />
+                  >
+                    <option value="countdown">Countdown</option>
+                    <option value="open">Open-Ended</option>
+                  </select>
                 </div>
                 <div>
                   <label className="text-zinc-300 font-medium block mb-1">Target Mins</label>
@@ -1109,11 +1291,44 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     type="number"
                     min={15}
                     step={15}
+                    disabled={startForm.sessionMode === "open"}
                     value={startForm.durationMinutes}
                     onChange={(e) => setStartForm({ ...startForm, durationMinutes: Number(e.target.value) })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white disabled:opacity-40"
+                  />
+                </div>
+                <div>
+                  <label className="text-zinc-300 font-medium block mb-1">Players</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={startForm.playerCount}
+                    onChange={(e) => setStartForm({ ...startForm, playerCount: Number(e.target.value) })}
                     className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
                   />
                 </div>
+                <div>
+                  <label className="text-zinc-300 font-medium block mb-1">Extra Controllers</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={6}
+                    value={startForm.extraControllers}
+                    onChange={(e) => setStartForm({ ...startForm, extraControllers: Number(e.target.value) })}
+                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="text-zinc-300 font-medium block mb-1">Phone (Optional — guest checkout supported)</label>
+                <input
+                  type="text"
+                  value={startForm.customerPhone}
+                  onChange={(e) => setStartForm({ ...startForm, customerPhone: e.target.value })}
+                  placeholder="98XXXXXXXX"
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
+                />
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
                 <button type="button" onClick={() => setStartStation(null)} className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300">Cancel</button>
@@ -1291,40 +1506,121 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   </div>
 
                   {detailSession.status !== "completed" && (
-                    <div className="flex gap-2 pt-3 border-t border-zinc-800">
-                      {detailSession.status === "active" ? (
+                    <div className="space-y-2.5 pt-3 border-t border-zinc-800">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => {
-                            handlePauseSession(detailSession.id);
-                            setDetailSession(null);
-                          }}
-                          className="flex-1 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold"
+                          onClick={() => handleExtendSession(detailSession.id, 30)}
+                          className="py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold"
                         >
-                          ⏸ Pause
+                          +30m Extend
                         </button>
-                      ) : (
                         <button
                           type="button"
                           disabled={isPending}
-                          onClick={() => {
-                            handleResumeSession(detailSession.id);
-                            setDetailSession(null);
-                          }}
-                          className="flex-1 py-2 rounded-lg bg-emerald-500 text-white font-bold"
+                          onClick={() => handleAddController(detailSession.id)}
+                          className="py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold"
                         >
-                          ▶ Resume
+                          +1 Extra Controller
                         </button>
+                      </div>
+                      {products.length > 0 && (
+                        <div className="flex gap-2">
+                          <select
+                            value={detailProductId}
+                            onChange={(e) => setDetailProductId(e.target.value)}
+                            className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-white"
+                          >
+                            <option value="">Select snack / drink...</option>
+                            {products.map((p: any) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} (₹{Math.round(p.pricePaise / 100)})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={isPending || !detailProductId}
+                            onClick={() => handleAddDrink(detailSession.id, detailProductId)}
+                            className="px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-300 border border-orange-500/30 font-semibold disabled:opacity-40"
+                          >
+                            + Add Item
+                          </button>
+                        </div>
                       )}
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() => handleStopSession(detailSession.id)}
-                        className="flex-1 py-2 rounded-lg bg-red-500 text-white font-bold"
-                      >
-                        ⏹ Stop &amp; Issue Slip
-                      </button>
+                      {stations.filter((s) => s.status === "ready" && s.id !== detailSession.stationId).length > 0 && (
+                        <div className="space-y-1">
+                          <div className="flex gap-2">
+                            <select
+                              value={detailTransferId}
+                              onChange={(e) => setDetailTransferId(e.target.value)}
+                              className="flex-1 bg-zinc-900 border border-zinc-700 rounded-lg px-2 py-1.5 text-white"
+                            >
+                              <option value="">Move player to station...</option>
+                              {stations
+                                .filter((s) => s.status === "ready" && s.id !== detailSession.stationId)
+                                .map((s) => (
+                                  <option key={s.id} value={s.id}>
+                                    {s.name} ({s.stationType}) — ₹{s.hourlyRateInr}/hr
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={isPending || !detailTransferId}
+                              onClick={() => handleTransferStation(detailSession.id, detailTransferId)}
+                              className="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30 font-semibold disabled:opacity-40"
+                            >
+                              Move
+                            </button>
+                          </div>
+                          {detailTransferId && (() => {
+                            const tgt = stations.find((s) => s.id === detailTransferId);
+                            return tgt ? (
+                              <p className="text-[10px] text-sky-300">
+                                Prior segment stays at ₹{detailSession.hourlyRateInr}/hr; new rate ₹{tgt.hourlyRateInr}/hr applies from move time.
+                              </p>
+                            ) : null;
+                          })()}
+                        </div>
+                      )}
+
+                      <div className="flex gap-2 pt-1">
+                        {detailSession.status === "active" ? (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => {
+                              handlePauseSession(detailSession.id);
+                              setDetailSession(null);
+                            }}
+                            className="flex-1 py-2 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold"
+                          >
+                            ⏸ Pause
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => {
+                              handleResumeSession(detailSession.id);
+                              setDetailSession(null);
+                            }}
+                            className="flex-1 py-2 rounded-lg bg-emerald-500 text-white font-bold"
+                          >
+                            ▶ Resume
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => handleStopSession(detailSession.id)}
+                          className="flex-1 py-2 rounded-lg bg-red-500 text-white font-bold"
+                        >
+                          ⏹ End Play &amp; Issue Bill
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

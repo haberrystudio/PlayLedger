@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { centerAdminRequest, centerSessionCookie } from "../api";
+import { centerSessionCookie, fetchOwnerOverview } from "@/services";
 import { OwnerDashboardView, type OwnerOverviewData } from "./owner-view";
 
 export const instant = false;
@@ -11,9 +11,7 @@ export default async function CenterAdminOwnerPage() {
     redirect("/center-admin/login");
   }
 
-  const res = await centerAdminRequest("owner/overview", {
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => null);
+  const res = await fetchOwnerOverview(token).catch(() => null);
 
   if (res?.status === 401) {
     redirect("/center-admin/login");

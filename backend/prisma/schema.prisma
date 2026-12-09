@@ -39,6 +39,8 @@ model Organization {
   ownerName       String           @map("owner_name")
   ownerEmail      String           @map("owner_email")
   status          String           @default("active") // "active", "suspended", "trial"
+  ownershipStatus String           @default("verified") @map("ownership_status") // "verified", "ambiguous_review"
+  ownershipNotes  String?          @map("ownership_notes")
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   venues          Venue[]
@@ -61,53 +63,75 @@ model OwnerInvitation {
 }
 
 model Venue {
-  id             String        @id @default(uuid())
-  orgId          String        @map("org_id")
-  name           String
-  address        String?
-  country        String        @default("India")
-  state          String?
-  district       String?
-  phone          String?
-  email          String?
-  timezone       String        @default("Asia/Kolkata")
-  openingTime    String        @default("09:00") @map("opening_time")
-  closingTime    String        @default("23:00") @map("closing_time")
-  currency       String        @default("INR")
-  taxRatePercent Int           @default(0) @map("tax_rate_percent")
-  billingRule    String        @default("slab_30m") @map("billing_rule") // "slab_30m", "pro_rata"
-  floorPlan      Json?         @map("floor_plan")
-  status         String        @default("active") // "active", "suspended"
-  openShift      Boolean       @default(false) @map("open_shift")
-  lastSyncAt     DateTime?     @map("last_sync_at") @db.Timestamptz(6)
-  stationCount   Int           @default(0) @map("station_count")
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization   Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  centerAdmins   CenterAdmin[]
-  devices        Device[]
-  stations       Station[]
-  sessions       Session[]
-  billingSlips   BillingSlip[]
-  shifts         Shift[]
+  id                       String           @id @default(uuid())
+  orgId                    String           @map("org_id")
+  name                     String
+  address                  String?
+  country                  String           @default("India")
+  state                    String?
+  district                 String?
+  phone                    String?
+  email                    String?
+  timezone                 String           @default("Asia/Kolkata")
+  openingTime              String           @default("09:00") @map("opening_time")
+  closingTime              String           @default("23:00") @map("closing_time")
+  currency                 String           @default("INR")
+  taxRatePercent           Int              @default(0) @map("tax_rate_percent")
+  billingRule              String           @default("slab_30m") @map("billing_rule") // "slab_30m", "pro_rata"
+  graceMinutes             Int              @default(5) @map("grace_minutes")
+  peakStartHour            Int              @default(17) @map("peak_start_hour")
+  peakEndHour              Int              @default(22) @map("peak_end_hour")
+  peakMultiplierPct        Int              @default(120) @map("peak_multiplier_pct")
+  weekendMultiplierPct     Int              @default(115) @map("weekend_multiplier_pct")
+  pauseBillingMode         String           @default("exclude") @map("pause_billing_mode") // "exclude", "charge_after_15m", "include"
+  extraControllerRatePaise Int              @default(5000) @map("extra_controller_rate_paise")
+  managerPinHash           String?          @map("manager_pin_hash")
+  pcCounterId              String?          @map("pc_counter_id")
+  floorPlan                Json?            @map("floor_plan")
+  status                   String           @default("active") // "active", "suspended"
+  openShift                Boolean          @default(false) @map("open_shift")
+  lastSyncAt               DateTime?        @map("last_sync_at") @db.Timestamptz(6)
+  stationCount             Int              @default(0) @map("station_count")
+  createdAt                DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  centerAdmins             CenterAdmin[]
+  devices                  Device[]
+  stations                 Station[]
+  rateRules                RateRule[]
+  sessions                 Session[]
+  billingSlips             BillingSlip[]
+  payments                 CounterPayment[]
+  bookings                 Booking[]
+  queueEntries             QueueEntry[]
+  customerProfiles         CustomerProfile[]
+  playerPasses             PlayerPass[]
+  products                 Product[]
+  stockMovements           StockMovement[]
+  equipmentIssues          EquipmentIssue[]
+  shifts                   Shift[]
+  cashMovements            CashMovement[]
+  tournaments              Tournament[]
+  offlineSyncLogs          OfflineSyncLog[]
 
   @@map("venues")
 }
 
 model CenterAdmin {
-  id           String          @id @default(uuid())
-  orgId        String          @map("org_id")
-  venueId      String          @map("venue_id")
-  name         String
-  email        String          @unique
-  role         String          @default("center_admin") // "center_admin", "manager"
-  passwordHash String          @map("password_hash")
-  enabled      Boolean         @default(true)
-  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  organization Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  venue        Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  sessions     CenterSession[]
+  id            String          @id @default(uuid())
+  orgId         String          @map("org_id")
+  venueId       String          @map("venue_id")
+  name          String
+  email         String          @unique
+  role          String          @default("center_admin") // "center_admin", "manager", "staff"
+  canonicalRole String?         @map("canonical_role") // "OWNER", "CENTER_ADMIN", "STAFF"
+  passwordHash  String          @map("password_hash")
+  enabled       Boolean         @default(true)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization  Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  venue         Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sessions      CenterSession[]
 
   @@index([venueId], map: "center_admins_venue_idx")
   @@map("center_admins")
@@ -145,6 +169,7 @@ model Subscription {
   orgId        String       @unique @map("org_id")
   plan         String       @default("Pro Arcade") // "Pilot", "Pro Arcade", "Enterprise"
   status       String       @default("active") // "active", "suspended", "trial"
+  maxCenters   Int?         @map("max_centers")
   maxStations  Int          @default(30) @map("max_stations")
   features     String[]     @default(["Windows Counter", "Offline Sync Outbox", "Split Tender", "UPI Reconciliation"])
   priceInr     Int          @default(45000) @map("price_inr")
@@ -174,106 +199,414 @@ model Device {
 }
 
 model Station {
-  id                String    @id @default(uuid())
-  venueId           String    @map("venue_id")
-  name              String
-  stationType       String    @default("PS5") @map("station_type") // Custom types: "PS5", "PS4", "Billiards", "Carrom", "PC", "VR"
-  hourlyRateInr     Int       @default(200) @map("hourly_rate_inr")
-  halfHourRateInr   Int       @default(120) @map("half_hour_rate_inr")
-  specs             String?
-  status            String    @default("ready") // "ready", "occupied", "paused", "checkout_due", "maintenance"
-  floorX            Float?    @map("floor_x")
-  floorY            Float?    @map("floor_y")
-  floorW            Float     @default(110) @map("floor_w")
-  floorH            Float     @default(76) @map("floor_h")
-  floorRotation     Int       @default(0) @map("floor_rotation")
-  isPlacedOnFloor   Boolean   @default(false) @map("is_placed_on_floor")
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  venue             Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  sessions          Session[]
+  id                   String           @id @default(uuid())
+  venueId              String           @map("venue_id")
+  name                 String
+  stationType          String           @default("PS5") @map("station_type")
+  floorName            String           @default("Ground Floor") @map("floor_name")
+  zoneName             String           @default("Main Arena") @map("zone_name")
+  hourlyRateInr        Int              @default(200) @map("hourly_rate_inr")
+  halfHourRateInr      Int              @default(120) @map("half_hour_rate_inr")
+  hourlyRatePaise      Int              @default(20000) @map("hourly_rate_paise")
+  halfHourRatePaise    Int              @default(12000) @map("half_hour_rate_paise")
+  peakHourlyPaise      Int?             @map("peak_hourly_paise")
+  weekendHourlyPaise   Int?             @map("weekend_hourly_paise")
+  extraControllerPaise Int              @default(5000) @map("extra_controller_paise")
+  perPlayerPricing     Boolean          @default(false) @map("per_player_pricing")
+  gamesInstalled       String[]         @default([]) @map("games_installed")
+  totalControllers     Int              @default(2) @map("total_controllers")
+  workingControllers   Int              @default(2) @map("working_controllers")
+  equipmentStatus      String           @default("healthy") @map("equipment_status") // "healthy", "issue", "repair"
+  specs                String?
+  status               String           @default("ready") // "ready", "occupied", "paused", "reserved", "maintenance"
+  floorX               Float?           @map("floor_x")
+  floorY               Float?           @map("floor_y")
+  floorW               Float            @default(110) @map("floor_w")
+  floorH               Float            @default(76) @map("floor_h")
+  floorRotation        Int              @default(0) @map("floor_rotation")
+  isPlacedOnFloor      Boolean          @default(false) @map("is_placed_on_floor")
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  venue                Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  sessions             Session[]
+  bookings             Booking[]
+  equipmentIssues      EquipmentIssue[]
 
   @@index([venueId], map: "stations_venue_idx")
   @@map("stations")
 }
 
+model RateRule {
+  id                   String   @id @default(uuid())
+  venueId              String   @map("venue_id")
+  stationType          String   @map("station_type")
+  halfHourRatePaise    Int      @default(12000) @map("half_hour_rate_paise")
+  hourlyRatePaise      Int      @default(20000) @map("hourly_rate_paise")
+  peakHourlyPaise      Int?     @map("peak_hourly_paise")
+  weekendHourlyPaise   Int?     @map("weekend_hourly_paise")
+  extraControllerPaise Int      @default(5000) @map("extra_controller_paise")
+  perPlayerPricing     Boolean  @default(false) @map("per_player_pricing")
+  graceMinutes         Int      @default(5) @map("grace_minutes")
+  roundingMode         String   @default("slab_30m") @map("rounding_mode") // "slab_30m", "slab_15m", "pro_rata"
+  pausePolicy          String   @default("exclude") @map("pause_policy")
+  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  venue                Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@unique([venueId, stationType])
+  @@map("rate_rules")
+}
+
 model Session {
-  id                 String       @id @default(uuid())
-  venueId            String?      @map("venue_id")
-  stationId          String       @map("station_id")
-  customerName       String       @map("customer_name")
-  customerPhone      String?      @map("customer_phone")
-  startedAt          DateTime     @default(now()) @map("started_at") @db.Timestamptz(6)
-  pausedAt           DateTime?    @map("paused_at") @db.Timestamptz(6)
-  endedAt            DateTime?    @map("ended_at") @db.Timestamptz(6)
-  totalPausedSeconds Int          @default(0) @map("total_paused_seconds")
-  activeSeconds      Int          @default(0) @map("active_seconds")
-  pauseLogs          Json         @default("[]") @map("pause_logs")
-  durationMinutes    Int          @default(60) @map("duration_minutes")
-  hourlyRateInr      Int          @default(200) @map("hourly_rate_inr")
-  halfHourRateInr    Int          @default(120) @map("half_hour_rate_inr")
-  rateAmount         Int          @default(200) @map("rate_amount")
-  billedAmountInr    Int          @default(0) @map("billed_amount_inr")
-  status             String       @default("active") // "active", "paused", "completed"
-  venue              Venue?       @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  station            Station      @relation(fields: [stationId], references: [id], onDelete: Cascade)
-  billingSlip        BillingSlip?
+  id                    String       @id @default(uuid())
+  venueId               String?      @map("venue_id")
+  stationId             String       @map("station_id")
+  customerId            String?      @map("customer_id")
+  bookingId             String?      @map("booking_id")
+  customerName          String       @map("customer_name")
+  customerPhone         String?      @map("customer_phone")
+  sessionMode           String       @default("countdown") @map("session_mode") // "countdown", "open"
+  sourceType            String       @default("walk_in") @map("source_type") // "walk_in", "booking", "queue"
+  playerCount           Int          @default(1) @map("player_count")
+  controllersCheckedOut Int          @default(1) @map("controllers_checked_out")
+  extraControllers      Int          @default(0) @map("extra_controllers")
+  startedAt             DateTime     @default(now()) @map("started_at") @db.Timestamptz(6)
+  pausedAt              DateTime?    @map("paused_at") @db.Timestamptz(6)
+  endedAt               DateTime?    @map("ended_at") @db.Timestamptz(6)
+  totalPausedSeconds    Int          @default(0) @map("total_paused_seconds")
+  activeSeconds         Int          @default(0) @map("active_seconds")
+  pauseLogs             Json         @default("[]") @map("pause_logs")
+  rateSegments          Json         @default("[]") @map("rate_segments")
+  transferHistory       Json         @default("[]") @map("transfer_history")
+  durationMinutes       Int          @default(60) @map("duration_minutes")
+  hourlyRateInr         Int          @default(200) @map("hourly_rate_inr")
+  halfHourRateInr       Int          @default(120) @map("half_hour_rate_inr")
+  rateAmount            Int          @default(200) @map("rate_amount")
+  billedAmountInr       Int          @default(0) @map("billed_amount_inr")
+  billedAmountPaise     Int          @default(0) @map("billed_amount_paise")
+  status                String       @default("active") // "active", "paused", "completed"
+  venue                 Venue?       @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  station               Station      @relation(fields: [stationId], references: [id], onDelete: Cascade)
+  billingSlip           BillingSlip?
 
   @@index([venueId, status], map: "sessions_venue_status_idx")
   @@map("sessions")
 }
 
 model BillingSlip {
-  id              String    @id @default(uuid())
-  slipNumber      String    @unique @map("slip_number")
-  venueId         String    @map("venue_id")
-  sessionId       String    @unique @map("session_id")
-  stationName     String    @map("station_name")
-  stationType     String    @map("station_type")
-  customerName    String    @map("customer_name")
-  startedAt       DateTime  @map("started_at") @db.Timestamptz(6)
-  endedAt         DateTime  @map("ended_at") @db.Timestamptz(6)
-  wallSeconds     Int       @map("wall_seconds")
-  pausedSeconds   Int       @map("paused_seconds")
-  activeSeconds   Int       @map("active_seconds")
-  hourlyRateInr   Int       @map("hourly_rate_inr")
-  halfHourRateInr Int       @map("half_hour_rate_inr")
-  billingRule     String    @default("slab_30m") @map("billing_rule")
-  subtotalInr     Int       @map("subtotal_inr")
-  taxInr          Int       @default(0) @map("tax_inr")
-  totalInr        Int       @map("total_inr")
-  paymentMethod   String    @default("pending") @map("payment_method") // "pending", "cash", "upi", "card"
-  paymentStatus   String    @default("unpaid") @map("payment_status") // "unpaid", "paid"
-  issuedBy        String    @map("issued_by")
-  issuedAt        DateTime  @default(now()) @map("issued_at") @db.Timestamptz(6)
-  paidAt          DateTime? @map("paid_at") @db.Timestamptz(6)
-  venue           Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  session         Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  id                  String           @id @default(uuid())
+  slipNumber          String           @unique @map("slip_number")
+  venueId             String           @map("venue_id")
+  sessionId           String?          @unique @map("session_id")
+  customerId          String?          @map("customer_id")
+  shiftId             String?          @map("shift_id")
+  billType            String           @default("session") @map("bill_type") // "session", "shop", "group"
+  stationName         String           @map("station_name")
+  stationType         String           @map("station_type")
+  customerName        String           @map("customer_name")
+  startedAt           DateTime         @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt             DateTime         @default(now()) @map("ended_at") @db.Timestamptz(6)
+  wallSeconds         Int              @default(0) @map("wall_seconds")
+  pausedSeconds       Int              @default(0) @map("paused_seconds")
+  activeSeconds       Int              @default(0) @map("active_seconds")
+  hourlyRateInr       Int              @default(0) @map("hourly_rate_inr")
+  halfHourRateInr     Int              @default(0) @map("half_hour_rate_inr")
+  billingRule         String           @default("slab_30m") @map("billing_rule")
+  subtotalInr         Int              @default(0) @map("subtotal_inr")
+  taxInr              Int              @default(0) @map("tax_inr")
+  totalInr            Int              @default(0) @map("total_inr")
+  subtotalPaise       Int              @default(0) @map("subtotal_paise")
+  discountPaise       Int              @default(0) @map("discount_paise")
+  discountReason      String?          @map("discount_reason")
+  taxPaise            Int              @default(0) @map("tax_paise")
+  depositAppliedPaise Int              @default(0) @map("deposit_applied_paise")
+  totalPaise          Int              @default(0) @map("total_paise")
+  paidPaise           Int              @default(0) @map("paid_paise")
+  refundedPaise       Int              @default(0) @map("refunded_paise")
+  paymentMethod       String           @default("pending") @map("payment_method")
+  paymentStatus       String           @default("awaiting_payment") @map("payment_status") // "awaiting_payment", "unpaid", "partial", "paid", "refunded"
+  issuedBy            String           @map("issued_by")
+  saleDate            DateTime         @default(now()) @map("sale_date") @db.Timestamptz(6)
+  issuedAt            DateTime         @default(now()) @map("issued_at") @db.Timestamptz(6)
+  paidAt              DateTime?        @map("paid_at") @db.Timestamptz(6)
+  notes               String?
+  venue               Venue            @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  session             Session?         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  items               BillLineItem[]
+  payments            CounterPayment[]
 
   @@index([venueId, issuedAt], map: "billing_slips_venue_idx")
   @@map("billing_slips")
 }
 
+model BillLineItem {
+  id             String      @id @default(uuid())
+  billId         String      @map("bill_id")
+  itemType       String      @map("item_type") // "play", "controller", "product", "pass", "fee"
+  productId      String?     @map("product_id")
+  description    String
+  quantity       Int         @default(1)
+  unitPricePaise Int         @map("unit_price_paise")
+  totalPaise     Int         @map("total_paise")
+  stockDeducted  Boolean     @default(false) @map("stock_deducted")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  bill           BillingSlip @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([billId], map: "bill_line_items_bill_idx")
+  @@map("bill_line_items")
+}
+
+model CounterPayment {
+  id               String      @id @default(uuid())
+  venueId          String      @map("venue_id")
+  billId           String      @map("bill_id")
+  shiftId          String?     @map("shift_id")
+  amountPaise      Int         @map("amount_paise")
+  paymentMethod    String      @map("payment_method") // "cash", "upi", "card", "pass_credit"
+  verificationMode String      @default("manual_recorded") @map("verification_mode") // "manual_recorded", "provider_confirmed"
+  providerRef      String?     @map("provider_ref")
+  isRefund         Boolean     @default(false) @map("is_refund")
+  refundReason     String?     @map("refund_reason")
+  authorizedBy     String?     @map("authorized_by")
+  collectedBy      String      @map("collected_by")
+  collectedAt      DateTime    @default(now()) @map("collected_at") @db.Timestamptz(6)
+  venue            Venue       @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  bill             BillingSlip @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, collectedAt], map: "counter_payments_venue_date_idx")
+  @@map("counter_payments")
+}
+
+model Booking {
+  id            String   @id @default(uuid())
+  venueId       String   @map("venue_id")
+  stationId     String   @map("station_id")
+  customerId    String?  @map("customer_id")
+  customerName  String   @map("customer_name")
+  customerPhone String?  @map("customer_phone")
+  partySize     Int      @default(1) @map("party_size")
+  startTime     DateTime @map("start_time") @db.Timestamptz(6)
+  endTime       DateTime @map("end_time") @db.Timestamptz(6)
+  depositPaise  Int      @default(0) @map("deposit_paise")
+  status        String   @default("confirmed") // "confirmed", "checked_in", "cancelled", "no_show"
+  notes         String?
+  sessionId     String?  @map("session_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue         Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  station       Station  @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, startTime], map: "bookings_venue_time_idx")
+  @@map("bookings")
+}
+
+model QueueEntry {
+  id                 String   @id @default(uuid())
+  venueId            String   @map("venue_id")
+  customerName       String   @map("customer_name")
+  customerPhone      String?  @map("customer_phone")
+  partySize          Int      @default(1) @map("party_size")
+  preferredType      String?  @map("preferred_type")
+  preferredGame      String?  @map("preferred_game")
+  preferredStationId String?  @map("preferred_station_id")
+  arrivedAt          DateTime @default(now()) @map("arrived_at") @db.Timestamptz(6)
+  status             String   @default("waiting") // "waiting", "seated", "cancelled"
+  notes              String?
+  venue              Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, status], map: "queue_entries_venue_status_idx")
+  @@map("queue_entries")
+}
+
+model CustomerProfile {
+  id              String       @id @default(uuid())
+  venueId         String       @map("venue_id")
+  name            String
+  phone           String?
+  email           String?
+  favoriteStation String?      @map("favorite_station")
+  loyaltyPoints   Int          @default(0) @map("loyalty_points")
+  visitCount      Int          @default(0) @map("visit_count")
+  notes           String?
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue           Venue        @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  passes          PlayerPass[]
+
+  @@index([venueId], map: "customer_profiles_venue_idx")
+  @@map("customer_profiles")
+}
+
+model PlayerPass {
+  id             String          @id @default(uuid())
+  venueId        String          @map("venue_id")
+  customerId     String          @map("customer_id")
+  name           String
+  passType       String          @default("hours") @map("pass_type") // "hours", "visits"
+  totalUnits     Int             @map("total_units")
+  remainingUnits Int             @map("remaining_units")
+  pricePaise     Int             @default(0) @map("price_paise")
+  expiresAt      DateTime?       @map("expires_at") @db.Timestamptz(6)
+  status         String          @default("active") // "active", "exhausted", "expired"
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue          Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  customer       CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, customerId], map: "player_passes_lookup_idx")
+  @@map("player_passes")
+}
+
+model Product {
+  id                String          @id @default(uuid())
+  venueId           String          @map("venue_id")
+  name              String
+  category          String          @default("drink") // "drink", "snack", "accessory", "pass"
+  sku               String?
+  pricePaise        Int             @map("price_paise")
+  stockQty          Int             @default(0) @map("stock_qty")
+  lowStockThreshold Int             @default(5) @map("low_stock_threshold")
+  active            Boolean         @default(true)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue             Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  movements         StockMovement[]
+
+  @@index([venueId, category], map: "products_venue_cat_idx")
+  @@map("products")
+}
+
+model StockMovement {
+  id           String   @id @default(uuid())
+  venueId      String   @map("venue_id")
+  productId    String   @map("product_id")
+  movementType String   @map("movement_type") // "receipt", "sale", "damaged", "adjustment", "return"
+  qtyDelta     Int      @map("qty_delta")
+  reason       String?
+  referenceId  String?  @map("reference_id")
+  actorEmail   String   @map("actor_email")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue        Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, createdAt], map: "stock_movements_venue_idx")
+  @@map("stock_movements")
+}
+
+model EquipmentIssue {
+  id          String    @id @default(uuid())
+  venueId     String    @map("venue_id")
+  stationId   String    @map("station_id")
+  issueType   String    @default("controller_fault") @map("issue_type")
+  title       String
+  severity    String    @default("medium") // "low", "medium", "high"
+  status      String    @default("open") // "open", "in_repair", "resolved"
+  repairNotes String?   @map("repair_notes")
+  reportedBy  String    @map("reported_by")
+  resolvedBy  String?   @map("resolved_by")
+  resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  station     Station   @relation(fields: [stationId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, status], map: "equipment_issues_venue_idx")
+  @@map("equipment_issues")
+}
+
 model Shift {
-  id           String    @id @default(uuid())
-  venueId      String    @map("venue_id")
-  cashierName  String    @map("cashier_name")
-  openedAt     DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
-  closedAt     DateTime? @map("closed_at") @db.Timestamptz(6)
-  startingCash Int       @default(5000) @map("starting_cash")
-  currentCash  Int       @default(14200) @map("current_cash")
-  totalUpi     Int       @default(32800) @map("total_upi")
-  totalCard    Int       @default(18500) @map("total_card")
-  status       String    @default("open") // "open", "closed"
-  venue        Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  id                String         @id @default(uuid())
+  venueId           String         @map("venue_id")
+  cashierName       String         @map("cashier_name")
+  openedByEmail     String?        @map("opened_by_email")
+  closedByEmail     String?        @map("closed_by_email")
+  openedAt          DateTime       @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt          DateTime?      @map("closed_at") @db.Timestamptz(6)
+  startingCash      Int            @default(5000) @map("starting_cash")
+  currentCash       Int            @default(14200) @map("current_cash")
+  totalUpi          Int            @default(32800) @map("total_upi")
+  totalCard         Int            @default(18500) @map("total_card")
+  startingCashPaise Int            @default(0) @map("starting_cash_paise")
+  currentCashPaise  Int            @default(0) @map("current_cash_paise")
+  expectedCashPaise Int            @default(0) @map("expected_cash_paise")
+  countedCashPaise  Int?           @map("counted_cash_paise")
+  cashDiffPaise     Int?           @map("cash_diff_paise")
+  totalUpiPaise     Int            @default(0) @map("total_upi_paise")
+  totalCardPaise    Int            @default(0) @map("total_card_paise")
+  handoverNotes     String?        @map("handover_notes")
+  status            String         @default("open") // "open", "closed"
+  venue             Venue          @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  cashMovements     CashMovement[]
 
   @@map("shifts")
+}
+
+model CashMovement {
+  id         String   @id @default(uuid())
+  venueId    String   @map("venue_id")
+  shiftId    String   @map("shift_id")
+  type       String   // "cash_in", "cash_out", "drop"
+  amountPaise Int     @map("amount_paise")
+  reason     String
+  actorEmail String   @map("actor_email")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue      Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  shift      Shift    @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@index([shiftId], map: "cash_movements_shift_idx")
+  @@map("cash_movements")
+}
+
+model Tournament {
+  id            String            @id @default(uuid())
+  venueId       String            @map("venue_id")
+  name          String
+  gameTitle     String            @map("game_title")
+  stationType   String            @default("PS5") @map("station_type")
+  entryFeePaise Int               @default(0) @map("entry_fee_paise")
+  prizePoolPaise Int              @default(0) @map("prize_pool_paise")
+  maxPlayers    Int               @default(16) @map("max_players")
+  startsAt      DateTime          @map("starts_at") @db.Timestamptz(6)
+  status        String            @default("registration") // "registration", "in_progress", "completed"
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  venue         Venue             @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  entries       TournamentEntry[]
+
+  @@index([venueId], map: "tournaments_venue_idx")
+  @@map("tournaments")
+}
+
+model TournamentEntry {
+  id           String     @id @default(uuid())
+  tournamentId String     @map("tournament_id")
+  playerName   String     @map("player_name")
+  playerPhone  String?    @map("player_phone")
+  stationId    String?    @map("station_id")
+  seedNumber   Int?       @map("seed_number")
+  paid         Boolean    @default(false)
+  status       String     @default("registered") // "registered", "playing", "eliminated", "winner"
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  @@map("tournament_entries")
+}
+
+model OfflineSyncLog {
+  id             String   @id @default(uuid())
+  venueId        String   @map("venue_id")
+  pcId           String   @map("pc_id")
+  idempotencyKey String   @unique @map("idempotency_key")
+  actionType     String   @map("action_type")
+  payload        Json
+  status         String   @default("applied")
+  appliedAt      DateTime @default(now()) @map("applied_at") @db.Timestamptz(6)
+  venue          Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, appliedAt], map: "offline_sync_venue_idx")
+  @@map("offline_sync_logs")
 }
 
 model AuditEvent {
   id         String   @id @default(uuid())
   actorEmail String   @map("actor_email")
   actorRole  String   @default("Super Admin") @map("actor_role")
+  orgId      String?  @map("org_id")
+  venueId    String?  @map("venue_id")
+  requestId  String?  @map("request_id")
   action     String
   entityType String   @map("entity_type")
   entityId   String?  @map("entity_id")
@@ -281,7 +614,47 @@ model AuditEvent {
   reason     String?
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  @@index([orgId, venueId, createdAt], map: "audit_events_scope_idx")
   @@map("audit_events")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid())
+  scopeKey       String   @map("scope_key")
+  operationId    String   @map("operation_id")
+  requestHash    String   @map("request_hash")
+  status         String   @default("in_progress") // "in_progress", "completed", "failed"
+  responseStatus Int      @default(200) @map("response_status")
+  responseBody   Json?    @map("response_body")
+  actorEmail     String   @map("actor_email")
+  venueId        String?  @map("venue_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@unique([scopeKey, operationId], map: "idempotency_scope_op_uniq")
+  @@index([expiresAt], map: "idempotency_expiry_idx")
+  @@map("idempotency_records")
+}
+
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  orgId         String?   @map("org_id")
+  venueId       String?   @map("venue_id")
+  eventType     String    @map("event_type")
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id")
+  payload       Json
+  status        String    @default("pending") // "pending", "processing", "completed", "failed"
+  attempts      Int       @default(0)
+  maxAttempts   Int       @default(5) @map("max_attempts")
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastError     String?   @map("last_error")
+  processedAt   DateTime? @map("processed_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([status, nextAttemptAt], map: "outbox_events_poll_idx")
+  @@index([orgId, venueId, status], map: "outbox_events_scope_idx")
+  @@map("outbox_events")
 }
 
 model Release {

@@ -1,24 +1,17 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { loadEnvFile } from 'node:process';
-import { existsSync } from 'node:fs';
+import { AllExceptionsFilter } from './common/filters/http-exception.filter';
+import { RequestContextInterceptor } from './common/interceptors/request-context.interceptor';
+import { AppValidationPipe } from './common/pipes/app-validation.pipe';
+import { loadAppEnv } from './config/env.config';
 
 async function bootstrap() {
-  for (const file of [
-    '.env.local',
-    '.env',
-    'backend/.env.local',
-    'backend/.env',
-    '../.env.local',
-    '../.env',
-  ]) {
-    if (existsSync(file)) loadEnvFile(file);
-  }
+  const env = loadAppEnv();
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
-  await app.listen(
-    Number(process.env.PORT ?? 4000),
-    process.env.HOST ?? '127.0.0.1',
-  );
+  app.useGlobalFilters(new AllExceptionsFilter());
+  app.useGlobalPipes(new AppValidationPipe());
+  app.useGlobalInterceptors(app.get(RequestContextInterceptor));
+  await app.listen(env.port, env.host);
 }
 bootstrap();

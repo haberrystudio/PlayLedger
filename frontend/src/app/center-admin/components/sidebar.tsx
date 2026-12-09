@@ -6,6 +6,9 @@ interface CenterSidebarProps {
   centerName: string;
   activeSessionsCount: number;
   unpaidSlipsCount: number;
+  waitingQueueCount?: number;
+  lowStockCount?: number;
+  openIssuesCount?: number;
 }
 
 export function CenterSidebar({
@@ -14,6 +17,9 @@ export function CenterSidebar({
   centerName,
   activeSessionsCount,
   unpaidSlipsCount,
+  waitingQueueCount = 0,
+  lowStockCount = 0,
+  openIssuesCount = 0,
 }: CenterSidebarProps) {
   return (
     <aside className="dashboard-sidebar-fixed">
@@ -29,18 +35,18 @@ export function CenterSidebar({
         </div>
       </div>
 
-      <nav className="sidebar-nav mt-2">
-        <div className="sidebar-section-label pt-1">OPERATIONS</div>
+      <nav className="sidebar-nav mt-2 overflow-y-auto pr-1">
+        <div className="sidebar-section-label pt-1">COUNTER &amp; FLOOR</div>
 
         <button
           type="button"
-          onClick={() => onNavSelect("Live Desk")}
-          className={`nav-item ${activeNav === "Live Desk" ? "nav-item-active" : ""}`}
+          onClick={() => onNavSelect("Live Floor")}
+          className={`nav-item ${activeNav === "Live Floor" ? "nav-item-active" : ""}`}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
-          <span>Live Desk &amp; Timers</span>
+          <span>Live Floor</span>
           {activeSessionsCount > 0 && (
             <span className="nav-badge bg-orange-500/20 text-orange-400 border border-orange-500/30">
               {activeSessionsCount}
@@ -50,24 +56,13 @@ export function CenterSidebar({
 
         <button
           type="button"
-          onClick={() => onNavSelect("Floor Plan")}
-          className={`nav-item ${activeNav === "Floor Plan" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-          </svg>
-          <span>2D Floor Plan</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Billing Slips")}
-          className={`nav-item ${activeNav === "Billing Slips" ? "nav-item-active" : ""}`}
+          onClick={() => onNavSelect("Counter POS")}
+          className={`nav-item ${activeNav === "Counter POS" ? "nav-item-active" : ""}`}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
           </svg>
-          <span>Sessions &amp; Slips</span>
+          <span>Counter POS &amp; Bills</span>
           {unpaidSlipsCount > 0 && (
             <span className="nav-badge bg-amber-500/20 text-amber-400 border border-amber-500/30">
               {unpaidSlipsCount}
@@ -75,17 +70,109 @@ export function CenterSidebar({
           )}
         </button>
 
-        <div className="sidebar-section-label">CONFIGURATION</div>
+        <button
+          type="button"
+          onClick={() => onNavSelect("Bookings & Queue")}
+          className={`nav-item ${activeNav === "Bookings & Queue" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span>Bookings &amp; Queue</span>
+          {waitingQueueCount > 0 && (
+            <span className="nav-badge bg-sky-500/20 text-sky-400 border border-sky-500/30">
+              {waitingQueueCount}
+            </span>
+          )}
+        </button>
 
         <button
           type="button"
-          onClick={() => onNavSelect("Stations & Pricing")}
-          className={`nav-item ${activeNav === "Stations & Pricing" ? "nav-item-active" : ""}`}
+          onClick={() => onNavSelect("Floor Editor")}
+          className={`nav-item ${activeNav === "Floor Editor" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+          </svg>
+          <span>2D Floor Editor</span>
+        </button>
+
+        <div className="sidebar-section-label">OPERATIONS &amp; SETUP</div>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Stations & Rates")}
+          className={`nav-item ${activeNav === "Stations & Rates" ? "nav-item-active" : ""}`}
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
           </svg>
-          <span>Stations &amp; Pricing</span>
+          <span>Stations &amp; Rates</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Players & Passes")}
+          className={`nav-item ${activeNav === "Players & Passes" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0" />
+          </svg>
+          <span>Players &amp; Passes</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Inventory")}
+          className={`nav-item ${activeNav === "Inventory" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+          </svg>
+          <span>Inventory</span>
+          {lowStockCount > 0 && (
+            <span className="nav-badge bg-red-500/20 text-red-400 border border-red-500/30">
+              {lowStockCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Equipment")}
+          className={`nav-item ${activeNav === "Equipment" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
+          </svg>
+          <span>Equipment</span>
+          {openIssuesCount > 0 && (
+            <span className="nav-badge bg-amber-500/20 text-amber-400 border border-amber-500/30">
+              {openIssuesCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Shifts & Cash")}
+          className={`nav-item ${activeNav === "Shifts & Cash" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2z" />
+          </svg>
+          <span>Shifts &amp; Cash</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavSelect("Reports & More")}
+          className={`nav-item ${activeNav === "Reports & More" ? "nav-item-active" : ""}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <span>Reports &amp; More</span>
         </button>
 
         <button
@@ -107,13 +194,10 @@ export function CenterSidebar({
           <span>₹</span>
         </div>
         <p className="text-[11px] text-zinc-400 mt-1 leading-snug">
-          Paused time is automatically excluded from all customer slips.
+          End play releases station immediately; bills queue under Awaiting Payment.
         </p>
-        <div className="flex items-center justify-between gap-2 mt-2.5">
+        <div className="flex items-center justify-between gap-2 mt-2">
           <span className="text-[10px] text-emerald-400 font-medium">● Center Scoped</span>
-          <a href="/super-admin" className="text-[10px] text-zinc-400 hover:text-orange-400">
-            Platform ↗
-          </a>
         </div>
       </div>
     </aside>

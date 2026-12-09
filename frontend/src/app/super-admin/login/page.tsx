@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { LoginForm } from "./form";
-import { superAdminRequest, sessionCookie } from "../api";
+import { fetchPlatformOverview, sessionCookie } from "@/services";
 
 export const instant = false;
 
@@ -10,9 +10,7 @@ export default async function Login({ searchParams }: PageProps<"/super-admin/lo
   const token = cookieStore.get(sessionCookie)?.value;
 
   if (token) {
-    const response = await superAdminRequest("overview", {
-      headers: { Authorization: `Bearer ${token}` },
-    }).catch(() => null);
+    const response = await fetchPlatformOverview(token).catch(() => null);
     if (response?.ok) {
       redirect("/super-admin");
     }

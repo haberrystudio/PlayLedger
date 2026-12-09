@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { centerAdminRequest, centerSessionCookie } from "./api";
+import { centerSessionCookie, fetchCenterDashboard } from "@/services";
 import { CenterDashboardView } from "./center-dashboard-view";
 
 export const instant = false;
@@ -9,9 +9,7 @@ export default async function CenterAdminPage() {
   const token = (await cookies()).get(centerSessionCookie)?.value;
   if (!token) redirect("/center-admin/login");
 
-  const res = await centerAdminRequest("dashboard", {
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => null);
+  const res = await fetchCenterDashboard(token).catch(() => null);
 
   if (res?.status === 401) {
     redirect("/center-admin/login");

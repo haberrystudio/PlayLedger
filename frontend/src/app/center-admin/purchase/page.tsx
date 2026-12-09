@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { centerAdminRequest, centerSessionCookie } from "../api";
+import { centerSessionCookie, fetchPurchaseStatus } from "@/services";
 import { PurchaseOnboardingView, type PurchaseStatusData } from "./purchase-view";
 
 export const instant = false;
@@ -11,9 +11,7 @@ export default async function CenterAdminPurchasePage() {
     redirect("/center-admin/login");
   }
 
-  const res = await centerAdminRequest("purchase/status", {
-    headers: { Authorization: `Bearer ${token}` },
-  }).catch(() => null);
+  const res = await fetchPurchaseStatus(token).catch(() => null);
 
   if (res?.status === 401) {
     redirect("/center-admin/login");

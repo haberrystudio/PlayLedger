@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ForgotPasswordForm } from "./form";
-import { centerAdminRequest, centerSessionCookie } from "../api";
+import { centerSessionCookie, fetchCenterDashboard } from "@/services";
 import { AuthStudioScene } from "../components/auth-studio-scene";
 
 export const instant = false;
@@ -12,9 +12,7 @@ export default async function CenterAdminForgotPasswordPage() {
   const token = cookieStore.get(centerSessionCookie)?.value;
 
   if (token) {
-    const response = await centerAdminRequest("dashboard", {
-      headers: { Authorization: `Bearer ${token}` },
-    }).catch(() => null);
+    const response = await fetchCenterDashboard(token).catch(() => null);
     if (response?.ok) {
       redirect("/center-admin");
     }

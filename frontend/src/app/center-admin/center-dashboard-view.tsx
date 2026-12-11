@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { CenterSidebar } from "./components/sidebar";
 import { FloorPlanEditor, type FloorStation } from "./components/floor-plan-editor";
 import { BillingSlipModal, formatDuration } from "./components/billing-slip-modal";
@@ -34,6 +35,11 @@ import {
   updateCenterSettingsAction,
   updateStationAction,
 } from "./actions";
+
+const Arena3D = dynamic(() => import("./components/arena-3d").then((m) => m.Arena3D), {
+  ssr: false,
+  loading: () => <div className="pl-arena pl-arena-loading">Loading 3D floor…</div>,
+});
 
 interface CenterDashboardProps {
   data: {
@@ -119,7 +125,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const [branchForm, setBranchForm] = useState({ name: "", district: "", state: "", phone: "" });
 
   const [activeNav, setActiveNav] = useState("Live Floor");
-  const [liveViewMode, setLiveViewMode] = useState<"grid" | "map">("grid");
+  const [liveViewMode, setLiveViewMode] = useState<"grid" | "map" | "3d">("grid");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -591,6 +597,13 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     >
                       2D Floor Map
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setLiveViewMode("3d")}
+                      className={`period-toggle-btn ${liveViewMode === "3d" ? "period-toggle-active" : ""}`}
+                    >
+                      3D Floor
+                    </button>
                   </div>
                   <button
                     type="button"
@@ -750,6 +763,16 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     + Add your first station
                   </button>
                 </div>
+              ) : liveViewMode === "3d" ? (
+                <Arena3D
+                  stations={filteredStations}
+                  floorPlan={center.floorPlan}
+                  venueName={center.name || "Arena"}
+                  onStationClick={(st) => {
+                    if (st.status === "ready") setStartStation(st);
+                    else if (st.sessions?.[0]) setDetailSession({ ...st.sessions[0], station: st });
+                  }}
+                />
               ) : liveViewMode === "map" ? (
                 <FloorPlanEditor
                   initialFloorPlan={center.floorPlan}

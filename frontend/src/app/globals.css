@@ -583,3 +583,150 @@ h1 { font-size: clamp(1.65rem, 4vw, 2.45rem); font-weight: 700; letter-spacing: 
 .secondary { border: 1px solid #363a4c; }
 .secondary:hover { background: #1f212a; }
 .error { color: #ff8591; font-size: .85rem; }
+
+/* 3D floor view */
+.pl-arena { position: relative;
+  height: clamp(460px, 68vh, 760px);
+  border-radius: 20px;
+  overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #241f54 0%, #171436 60%);
+  border: 1px solid #2c2666;
+  box-shadow: 0 30px 80px -40px rgba(162, 229, 75, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.04); }
+.pl-arena-loading { display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6259b1;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase; }
+.pl-arena-label { display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 4px 10px 4px 8px;
+  border-radius: 999px;
+  background: rgba(10, 11, 17, 0.82);
+  border: 1px solid color-mix(in srgb, var(--pl-c) 55%, transparent);
+  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--pl-c) 60%, transparent);
+  backdrop-filter: blur(6px);
+  font-size: 11px;
+  line-height: 1;
+  color: #e4e4e7;
+  transform: translateY(0) scale(1);
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none; }
+.pl-arena-label-hover { transform: translateY(-4px) scale(1.08); }
+.pl-arena-dot { width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pl-c);
+  box-shadow: 0 0 8px var(--pl-c); }
+.pl-arena-name { font-weight: 800; color: #fafafa; }
+.pl-arena-status { font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--pl-c); }
+.pl-arena-zone { font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  opacity: 0.85;
+  text-shadow: 0 0 14px currentColor;
+  white-space: nowrap; }
+.pl-arena-venue { font-size: 54px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+  color: #a2e54b;
+  text-shadow: 0 0 22px rgba(162, 229, 75, 0.55);
+  white-space: nowrap; }
+.pl-arena-legend { position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: #d4d4d8; }
+.pl-arena-legend span { display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(10, 11, 17, 0.72);
+  border: 1px solid #322b73;
+  backdrop-filter: blur(8px);
+  font-variant-numeric: tabular-nums; }
+.pl-arena-legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.pl-arena-cams { position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(10, 11, 17, 0.8);
+  border: 1px solid #322b73;
+  backdrop-filter: blur(10px);
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  scrollbar-width: none; }
+.pl-arena-cams button { padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9f9ad0;
+  white-space: nowrap;
+  transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1); }
+.pl-arena-cams button:hover { color: #fafafa; background: rgba(255, 255, 255, 0.06); }
+.pl-arena-cams button.is-active { color: #1a163c; background: #a2e54b; }
+.pl-arena-cams button:focus-visible { outline: 2px solid #a2e54b; outline-offset: 2px; }
+.pl-arena-hint { position: absolute;
+  top: 16px;
+  right: 16px;
+  font-size: 11px;
+  color: #6259b1; }
+@media (max-width: 768px) {
+.pl-arena-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+.pl-arena-label { transition: none; }
+}
+.pl-arena-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pl-arena-label-anchor { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (max-width: 1024px) {
+.pl-arena { height: clamp(380px, 62vh, 620px); }
+.pl-arena-legend { display: none; }
+.pl-arena-hint { display: none; }
+.pl-arena-cams { max-width: calc(100% - 16px); overflow-x: auto; scrollbar-width: none; }
+.pl-arena-cams::-webkit-scrollbar { display: none; }
+}
+.pl-arena-label-anchor[data-c="1"] .pl-arena-name, .pl-arena-label-anchor[data-c="1"] .pl-arena-status { display: none; }
+.pl-arena-label-anchor[data-c="1"] .pl-arena-label { padding: 4px; gap: 0; }
+.pl-arena-label-anchor[data-c="1"] .pl-arena-label-hover .pl-arena-name { display: inline; }
+@media (max-width: 640px) {
+.pl-arena-label { font-size: 11px; padding: 3px 8px 3px 6px; }
+.pl-arena-label[data-free] .pl-arena-status { display: none; }
+}
+@media (max-width: 640px) {
+.pl-arena { height: clamp(360px, 58vh, 520px); }
+}
+.pl-arena-cams button:focus-visible { outline-color: #6c4cf1; }
+.pl-arena-cams button.is-active { background: #6c4cf1; border-color: #6c4cf1; color: #19163a; }
+.pl-arena-cams button { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 640px) {
+.pl-arena { height: clamp(440px, 70vh, 640px); }
+.pl-arena-label .pl-arena-status { display: none; }
+}
+.pl-arena-short { display: none; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--pl-c); }
+.pl-arena-label-anchor[data-c="1"] .pl-arena-short { display: none; }
+.pl-arena-overdue { position: absolute; top: 48px; left: 12px; right: 130px; z-index: 5; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.pl-arena-overdue::-webkit-scrollbar { display: none; }
+.pl-arena-overdue strong { flex: 0 0 auto; font-size: 12px; color: #ff6fdc; }
+.pl-arena-overdue button { flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-radius: 99px; white-space: nowrap; background: #2a0f2e; border: 1px solid #ff3fd0; color: #ffe3f8; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.pl-arena-overdue button span { color: #ff9be6; font-variant-numeric: tabular-nums; }
+.pl-arena-overdue button:focus-visible { outline: 2px solid #22e4ff; outline-offset: 2px; }
+@media (max-width: 640px) {
+.pl-arena-label-anchor:not([data-c="1"]) .pl-arena-short { display: inline; }
+.pl-arena-overdue { top: 10px; left: 10px; right: 112px; }
+}

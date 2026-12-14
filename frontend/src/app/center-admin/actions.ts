@@ -1,0 +1,732 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import {
+  addBillItem,
+  addSessionExtra,
+  addToQueue,
+  adjustProductStock,
+  applyBillDiscount,
+  centerLogin,
+  centerLogout,
+  centerResetCookie,
+  centerSessionCookie,
+  checkRegisterEmailAvailability,
+  closeShiftWithCount,
+  collectBillPayments,
+  convertBookingToSession,
+  createBooking,
+  createBranchCenter,
+  createCustomerProfile,
+  createGroupBill,
+  createOrUpdateProduct,
+  createPurchaseOrder,
+  createShopSale,
+  createStaff,
+  createStation,
+  createTournament,
+  deleteStation,
+  extendSession,
+  fetchReportsSummary,
+  fetchExpenses,
+  createExpense,
+  deleteExpense,
+  issuePlayerPass,
+  openShift,
+  pauseSession,
+  recordCashMovement,
+  recordPurchaseFailure,
+  redeemPassUnit,
+  refundBillPayment,
+  registerTournamentEntry,
+  reportEquipmentIssue,
+  requestForgotPasswordOtp,
+  requestRegisterOtp,
+  resendRegisterOtp,
+  resetPasswordWithToken,
+  resolveEquipmentIssue,
+  resumeSession,
+  saveFloorPlan,
+  saveRateConfig,
+  seatQueueEntry,
+  settleSlip,
+  startSession,
+  stopSession,
+  switchBranchCenter,
+  syncOfflineActions,
+  transferStation,
+  updateBookingStatus,
+  updateCenterSettings,
+  updateStaff,
+  updateStation,
+  verifyForgotPasswordOtp,
+  verifyPurchasePayment,
+  verifyRegisterOtp,
+} from "@/services";
+
+async function requireCenterToken() {
+  const token = (await cookies()).get(centerSessionCookie)?.value;
+  if (!token) throw new Error("Unauthorized");
+  return token;
+}
+
+export async function centerSignIn(_previous: string, form: FormData) {
+  let session: {
+    token: string;
+    maxAge: number;
+    membershipActive?: boolean;
+    subscriptionStatus?: string;
+    maxCenters?: number;
+    admin?: { role?: string };
+  };
+  try {
+    const response = await centerLogin({
+      email: form.get("email"),
+      password: form.get("password"),
+    });
+    if (response.status === 429) return "Too many attempts. Try again in a minute.";
+    if (response.status === 400 || response.status === 401) {
+      return "Invalid email or password.";
+    }
+    if (!response.ok) return "Sign-in is temporarily unavailable.";
+    session = await response.json();
+  } catch {
+    return "Sign-in is temporarily unavailable.";
+  }
+
+  (await cookies()).set(centerSessionCookie, session.token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: session.maxAge,
+  });
+
+  if (session.membershipActive === false || session.subscriptionStatus === "unpurchased") {
+    redirect("/center-admin/purchase");
+  }
+  if (session.admin?.role && session.admin.role !== "center_admin") {
+    redirect("/center-admin/staff");
+  }
+  if ((session.maxCenters ?? 1) > 1) {
+    redirect("/center-admin/owner");
+  }
+  redirect("/center-admin");
+}
+
+export async function checkRegisterEmailAction(email: string) {
+  return checkRegisterEmailAvailability(email);
+}
+
+export async function requestRegisterOtpAction(data: {
+  name: string;
+  centerName: string;
+  email: string;
+  countryCode: string;
+  phone?: string;
+  country: string;
+  state: string;
+  district: string;
+  password: string;
+}) {
+  try {
+    return await requestRegisterOtp(data);
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to reach the server to send OTP. Please try again.",
+    };
+  }
+}
+
+export async function resendRegisterOtpAction(data: {
+  email: string;
+  name?: string;
+  centerName?: string;
+  countryCode?: string;
+  phone?: string;
+  country?: string;
+  state?: string;
+  district?: string;
+  password?: string;
+}) {
+  try {
+    return await resendRegisterOtp(data);
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to reach the server to resend OTP. Please try again.",
+    };
+  }
+}
+
+export async function verifyRegisterOtpAction(data: { email: string; otp: string }) {
+  let result: Awaited<ReturnType<typeof verifyRegisterOtp>>;
+  try {
+    result = await verifyRegisterOtp(data);
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to verify OTP right now. Please try again.",
+    };
+  }
+  if (!result.ok) {
+    return { ok: false as const, error: result.error };
+  }
+
+  (await cookies()).set(centerSessionCookie, result.session.token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: result.session.maxAge,
+  });
+  redirect("/center-admin/purchase");
+}
+
+export async function createPurchaseOrderAction(planKey: "single" | "owner" = "single") {
+  try {
+    const token = await requireCenterToken();
+    return await createPurchaseOrder(token, planKey);
+  } catch {
+    return { ok: false as const, error: "Unable to initiate Razorpay checkout." };
+  }
+}
+
+export async function verifyPurchasePaymentAction(data: {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}) {
+  try {
+    const token = await requireCenterToken();
+    const res = await verifyPurchasePayment(token, data);
+    if (res.ok) {
+      revalidatePath("/center-admin");
+      revalidatePath("/center-admin/purchase");
+    }
+    return res;
+  } catch {
+    return {
+      ok: false as const,
+      error: "Could not verify payment with PlayLedger server.",
+    };
+  }
+}
+
+export async function recordPurchaseFailureAction(data: {
+  orderId?: string;
+  paymentId?: string;
+  code?: string;
+  reason?: string;
+  planName?: string;
+}): Promise<void> {
+  try {
+    const token = await requireCenterToken();
+    await recordPurchaseFailure(token, data);
+  } catch {
+    // non-fatal audit logging failure
+  }
+}
+
+export async function createBranchCenterAction(data: {
+  name: string;
+  country?: string;
+  state?: string;
+  district?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  openingTime?: string;
+  closingTime?: string;
+  billingRule?: string;
+  taxRatePercent?: number;
+  switchTo?: boolean;
+}) {
+  const token = await requireCenterToken();
+  const res = await createBranchCenter(token, data);
+  revalidatePath("/center-admin");
+  revalidatePath("/center-admin/owner");
+  return res;
+}
+
+export async function switchBranchCenterAction(venueId: string) {
+  const token = await requireCenterToken();
+  const res = await switchBranchCenter(token, venueId);
+  revalidatePath("/center-admin");
+  revalidatePath("/center-admin/owner");
+  return res;
+}
+
+export async function createStaffAction(data: {
+  venueId: string;
+  name: string;
+  email: string;
+  password: string;
+  role: "staff" | "manager";
+}) {
+  const token = await requireCenterToken();
+  const res = await createStaff(token, data);
+  revalidatePath("/center-admin/owner");
+  return res;
+}
+
+export async function updateStaffAction(
+  staffId: string,
+  data: {
+    enabled?: boolean;
+    venueId?: string;
+    role?: "staff" | "manager";
+    password?: string;
+    name?: string;
+  },
+) {
+  const token = await requireCenterToken();
+  const res = await updateStaff(token, staffId, data);
+  revalidatePath("/center-admin/owner");
+  return res;
+}
+
+export async function requestForgotPasswordOtpAction(data: { email: string }) {
+  try {
+    return await requestForgotPasswordOtp(data.email);
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to reach the server to send OTP. Please try again.",
+    };
+  }
+}
+
+export async function verifyForgotPasswordOtpAction(data: {
+  email: string;
+  otp: string;
+}) {
+  let result: Awaited<ReturnType<typeof verifyForgotPasswordOtp>>;
+  try {
+    result = await verifyForgotPasswordOtp(data);
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to verify OTP right now. Please try again.",
+    };
+  }
+  if (!result.ok) {
+    return { ok: false as const, error: result.error };
+  }
+
+  (await cookies()).set(
+    centerResetCookie,
+    JSON.stringify({
+      email: result.verified.email,
+      token: result.verified.resetToken,
+    }),
+    {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: result.verified.expiresInSeconds || 900,
+    },
+  );
+  redirect("/center-admin/reset-password");
+}
+
+export async function resetCenterPasswordAction(data: { newPassword: string }) {
+  const store = await cookies();
+  const raw = store.get(centerResetCookie)?.value;
+  let parsed: { email?: string; token?: string } | null = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!parsed?.email || !parsed?.token) {
+    return {
+      ok: false as const,
+      error: "Your password reset session has expired. Please request a new OTP.",
+    };
+  }
+
+  try {
+    const res = await resetPasswordWithToken({
+      email: parsed.email,
+      resetToken: parsed.token,
+      newPassword: data.newPassword,
+    });
+    if (!res.ok) return res;
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to update password right now. Please try again.",
+    };
+  }
+
+  store.delete(centerResetCookie);
+  redirect("/center-admin/login?reset=1");
+}
+
+export async function centerSignOut() {
+  const store = await cookies();
+  const token = store.get(centerSessionCookie)?.value;
+  store.delete(centerSessionCookie);
+
+  if (token) {
+    try {
+      await centerLogout(token);
+    } catch {
+      // ignore backend revocation failure on sign-out
+    }
+  }
+  redirect("/center-admin/login");
+}
+
+export async function updateCenterSettingsAction(data: Record<string, unknown>) {
+  const res = await updateCenterSettings(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createStationAction(data: {
+  name: string;
+  stationType: string;
+  hourlyRateInr: number;
+  halfHourRateInr: number;
+  specs?: string;
+  playerPriceTable?: Record<string, { half: number; hour: number }> | null;
+}) {
+  const res = await createStation(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function updateStationAction(
+  id: string,
+  data: {
+    name?: string;
+    stationType?: string;
+    hourlyRateInr?: number;
+    halfHourRateInr?: number;
+    specs?: string;
+    playerPriceTable?: Record<string, { half: number; hour: number }> | null;
+    status?: string;
+  },
+) {
+  const res = await updateStation(await requireCenterToken(), id, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function deleteStationAction(id: string) {
+  const res = await deleteStation(await requireCenterToken(), id);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function startSessionAction(data: {
+  stationId: string;
+  customerName: string;
+  customerPhone?: string;
+  groupName?: string;
+  durationMinutes?: number;
+  sessionMode?: string;
+  playerCount?: number;
+  extraControllers?: number;
+}) {
+  const res = await startSession(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function pauseSessionAction(sessionId: string) {
+  const res = await pauseSession(await requireCenterToken(), sessionId);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function resumeSessionAction(sessionId: string) {
+  const res = await resumeSession(await requireCenterToken(), sessionId);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function stopSessionAction(
+  sessionId: string,
+  options?: { paymentMethod?: string; markPaid?: boolean },
+) {
+  const res = await stopSession(await requireCenterToken(), sessionId, options);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function settleSlipAction(slipId: string, paymentMethod: string) {
+  const res = await settleSlip(await requireCenterToken(), slipId, paymentMethod);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function saveFloorPlanAction(payload: Record<string, unknown>) {
+  const res = await saveFloorPlan(await requireCenterToken(), payload);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function extendSessionAction(sessionId: string, addMinutes: number) {
+  const res = await extendSession(await requireCenterToken(), sessionId, addMinutes);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function addSessionExtraAction(
+  sessionId: string,
+  data: { extraControllersDelta?: number; productId?: string; quantity?: number },
+) {
+  const res = await addSessionExtra(await requireCenterToken(), sessionId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function transferStationAction(
+  sessionId: string,
+  data: { targetStationId: string; previewOnly?: boolean },
+) {
+  const res = await transferStation(await requireCenterToken(), sessionId, data);
+  if (!data.previewOnly) revalidatePath("/center-admin");
+  return res;
+}
+
+export async function saveRateConfigAction(data: Record<string, unknown>) {
+  const res = await saveRateConfig(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createShopSaleAction(data: {
+  customerName?: string;
+  customerId?: string;
+  items: Array<{ productId: string; quantity: number }>;
+}) {
+  const res = await createShopSale(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createGroupBillAction(data: {
+  billIds: string[];
+  groupName?: string;
+}) {
+  const res = await createGroupBill(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function addBillItemAction(
+  billId: string,
+  data: {
+    productId?: string;
+    description?: string;
+    quantity?: number;
+    unitPricePaise?: number;
+    itemType?: string;
+  },
+) {
+  const res = await addBillItem(await requireCenterToken(), billId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function applyBillDiscountAction(
+  billId: string,
+  data: { discountPaise: number; reason: string; managerPin?: string },
+) {
+  const res = await applyBillDiscount(await requireCenterToken(), billId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function collectBillPaymentsAction(
+  billId: string,
+  data: {
+    payments: Array<{
+      method: "cash" | "upi" | "card" | "pass_credit";
+      amountPaise: number;
+      verificationMode?: "manual_recorded" | "provider_confirmed";
+      providerRef?: string;
+    }>;
+  },
+) {
+  const res = await collectBillPayments(await requireCenterToken(), billId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function refundBillPaymentAction(
+  billId: string,
+  data: {
+    amountPaise: number;
+    method: "cash" | "upi" | "card";
+    reason: string;
+    managerPin?: string;
+  },
+) {
+  const res = await refundBillPayment(await requireCenterToken(), billId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createBookingAction(data: Record<string, unknown>) {
+  const res = await createBooking(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function updateBookingStatusAction(bookingId: string, status: string) {
+  const res = await updateBookingStatus(await requireCenterToken(), bookingId, status);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function convertBookingToSessionAction(bookingId: string) {
+  const res = await convertBookingToSession(await requireCenterToken(), bookingId);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function addToQueueAction(data: Record<string, unknown>) {
+  const res = await addToQueue(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function seatQueueEntryAction(
+  queueId: string,
+  data: { stationId: string; durationMinutes?: number },
+) {
+  const res = await seatQueueEntry(await requireCenterToken(), queueId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createCustomerProfileAction(data: Record<string, unknown>) {
+  const res = await createCustomerProfile(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function issuePlayerPassAction(data: Record<string, unknown>) {
+  const res = await issuePlayerPass(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function redeemPassUnitAction(passId: string, units = 1) {
+  const res = await redeemPassUnit(await requireCenterToken(), passId, units);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function createOrUpdateProductAction(data: Record<string, unknown>) {
+  const res = await createOrUpdateProduct(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function adjustProductStockAction(
+  productId: string,
+  data: { movementType: "receipt" | "damaged" | "adjustment"; qty: number; reason?: string },
+) {
+  const res = await adjustProductStock(await requireCenterToken(), productId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function reportEquipmentIssueAction(data: Record<string, unknown>) {
+  const res = await reportEquipmentIssue(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function resolveEquipmentIssueAction(
+  issueId: string,
+  data: { repairNotes?: string; restoreStationToReady?: boolean },
+) {
+  const res = await resolveEquipmentIssue(await requireCenterToken(), issueId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function openShiftAction(data: {
+  startingCashPaise: number;
+  handoverNotes?: string;
+}) {
+  const res = await openShift(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function recordCashMovementAction(
+  shiftId: string,
+  data: { type: "cash_in" | "cash_out" | "drop"; amountPaise: number; reason: string },
+) {
+  const res = await recordCashMovement(await requireCenterToken(), shiftId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function closeShiftWithCountAction(
+  shiftId: string,
+  data: { countedCashPaise: number; handoverNotes?: string },
+) {
+  const res = await closeShiftWithCount(await requireCenterToken(), shiftId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function getExpensesAction() {
+  return fetchExpenses(await requireCenterToken());
+}
+
+export async function createExpenseAction(data: Record<string, unknown>) {
+  return createExpense(await requireCenterToken(), data);
+}
+
+export async function deleteExpenseAction(id: string) {
+  return deleteExpense(await requireCenterToken(), id);
+}
+
+export async function getReportsSummaryAction(query: {
+  from?: string;
+  to?: string;
+  venueId?: string;
+}) {
+  return fetchReportsSummary(await requireCenterToken(), query);
+}
+
+export async function createTournamentAction(data: Record<string, unknown>) {
+  const res = await createTournament(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function registerTournamentEntryAction(
+  tournamentId: string,
+  data: Record<string, unknown>,
+) {
+  const res = await registerTournamentEntry(await requireCenterToken(), tournamentId, data);
+  revalidatePath("/center-admin");
+  return res;
+}
+
+export async function syncOfflineActionsAction(data: {
+  pcId: string;
+  actions: Array<{ idempotencyKey: string; actionType: string; payload: Record<string, unknown> }>;
+}) {
+  const res = await syncOfflineActions(await requireCenterToken(), data);
+  revalidatePath("/center-admin");
+  return res;
+}

@@ -1,0 +1,807 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { hashPassword } from '../../common/crypto/password';
+import { PrismaService } from '../../database/prisma.service';
+import { AccessService, digestToken, resolveMaxCentersEntitlement } from '../access/access.service';
+import { AuditService } from '../audit/audit.service';
+import {
+  MEMBERSHIP_GST_PERCENT,
+  MEMBERSHIP_PLANS,
+  type MembershipPlanKey,
+} from '../subscriptions/subscriptions.service';
+import { UsersService } from '../users/users.service';
+import { MailerService } from './mailer.service';
+
+const SESSION_SECONDS = 12 * 60 * 60;
+
+@Injectable()
+export class OnboardingService {
+  private windowEnds = 0;
+  private attempts = 0;
+  private accountAttempts = new Map<string, number>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailer: MailerService,
+    private readonly users: UsersService,
+    private readonly access: AccessService,
+    private readonly audit: AuditService,
+  ) {}
+
+  private limitAttempts(email: string) {
+    const now = Date.now();
+    if (now >= this.windowEnds) {
+      this.windowEnds = now + 60_000;
+      this.attempts = 0;
+      this.accountAttempts.clear();
+    }
+    const accountAttempts = this.accountAttempts.get(email) ?? 0;
+    if (accountAttempts >= 10 || this.attempts >= 80) {
+      throw new HttpException('Too many sign-in attempts. Try again shortly.', 429);
+    }
+    this.attempts++;
+    this.accountAttempts.set(email, accountAttempts + 1);
+  }
+
+  async checkRegistrationEmailAvailability(rawEmail?: string) {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return { valid: false, registered: false };
+    }
+    const registered = await this.users.emailExistsInCenterAccounts(email);
+    return { valid: true, registered };
+  }
+
+  async requestRegistrationOtp(body: unknown) {
+    const input = body as {
+      name?: unknown;
+      centerName?: unknown;
+      organizationName?: unknown;
+      email?: unknown;
+      countryCode?: unknown;
+      phone?: unknown;
+      country?: unknown;
+      state?: unknown;
+      district?: unknown;
+      address?: unknown;
+      password?: unknown;
+    } | null;
+
+    if (
+      typeof input?.name !== 'string' ||
+      typeof input.centerName !== 'string' ||
+      typeof input.email !== 'string' ||
+      typeof input.password !== 'string'
+    ) {
+      throw new BadRequestException(
+        'Name, center name, email, and password are required.',
+      );
+    }
+
+    const name = input.name.trim();
+    const centerName = input.centerName.trim();
+    const orgName =
+      typeof input.organizationName === 'string' && input.organizationName.trim()
+        ? input.organizationName.trim()
+        : centerName;
+    const email = input.email.trim().toLowerCase();
+    const countryCode =
+      typeof input.countryCode === 'string' && input.countryCode.trim()
+        ? input.countryCode.trim()
+        : '+91';
+    const rawPhone = typeof input.phone === 'string' ? input.phone.trim() : '';
+    const phoneDigits = rawPhone.replace(/\D/g, '');
+    if (rawPhone && !rawPhone.startsWith('+') && phoneDigits.length !== 10) {
+      throw new BadRequestException('Please enter a valid 10-digit phone number.');
+    }
+    const phone = rawPhone
+      ? rawPhone.startsWith('+')
+        ? rawPhone
+        : `${countryCode} ${phoneDigits}`
+      : null;
+    const country =
+      typeof input.country === 'string' && input.country.trim()
+        ? input.country.trim()
+        : 'India';
+    const state =
+      typeof input.state === 'string' ? input.state.trim() || null : null;
+    const district =
+      typeof input.district === 'string' ? input.district.trim() || null : null;
+    const explicitAddress =
+      typeof input.address === 'string' ? input.address.trim() || null : null;
+    const address =
+      explicitAddress || [district, state, country].filter(Boolean).join(', ') || null;
+    const password = input.password;
+
+    if (!name || name.length > 100) {
+      throw new BadRequestException('Please enter a valid full name.');
+    }
+    if (!centerName || centerName.length > 120) {
+      throw new BadRequestException('Please enter a valid gaming center name.');
+    }
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Please enter a valid email address.');
+    }
+    if (!country || !state || !district) {
+      throw new BadRequestException('Country, state, and district are required.');
+    }
+    if (password.length < 8 || password.length > 128) {
+      throw new BadRequestException('Password must be 8-128 characters.');
+    }
+
+    this.limitAttempts(email);
+
+    const exists = await this.users.emailExistsInCenterAccounts(email);
+    if (exists) {
+      throw new ConflictException('A center admin with this email already exists.');
+    }
+
+    const otp = randomInt(100000, 1000000).toString();
+    const passwordHash = await hashPassword(password);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    const otpRow = await this.prisma.emailOtp.create({
+      data: {
+        email,
+        purpose: 'center_register',
+        codeHash: digestToken(`${otp}:${email}`),
+        payload: {
+          name,
+          centerName,
+          orgName,
+          phone,
+          country,
+          state,
+          district,
+          address,
+          passwordHash,
+        },
+        expiresAt,
+      },
+    });
+
+    try {
+      await this.mailer.sendRegistrationOtp({
+        to: email,
+        otp,
+        centerName,
+        adminName: name,
+      });
+    } catch (err) {
+      await this.prisma.emailOtp.delete({ where: { id: otpRow.id } }).catch(() => undefined);
+      throw err;
+    }
+
+    await this.prisma.emailOtp.deleteMany({
+      where: {
+        email,
+        purpose: 'center_register',
+        usedAt: null,
+        id: { not: otpRow.id },
+      },
+    });
+
+    return {
+      otpSent: true,
+      email,
+      expiresInSeconds: 600,
+    };
+  }
+
+  async resendRegistrationOtp(body: unknown) {
+    const input = body as {
+      email?: unknown;
+      name?: unknown;
+      centerName?: unknown;
+      password?: unknown;
+    } | null;
+
+    if (typeof input?.email !== 'string') {
+      throw new BadRequestException('Email address is required to resend OTP.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Please enter a valid email address.');
+    }
+
+    const latest = await this.prisma.emailOtp.findFirst({
+      where: { email, purpose: 'center_register', usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!latest) {
+      if (
+        typeof input.name === 'string' &&
+        typeof input.centerName === 'string' &&
+        typeof input.password === 'string'
+      ) {
+        return this.requestRegistrationOtp(body);
+      }
+      throw new BadRequestException(
+        'No pending registration found for this email. Please submit your details again.',
+      );
+    }
+
+    this.limitAttempts(email);
+
+    const exists = await this.users.emailExistsInCenterAccounts(email);
+    if (exists) {
+      throw new ConflictException('A center admin with this email already exists.');
+    }
+
+    const draft = latest.payload as {
+      name: string;
+      centerName: string;
+      orgName: string;
+      phone: string | null;
+      country?: string;
+      state?: string | null;
+      district?: string | null;
+      address: string | null;
+      passwordHash: string;
+    };
+
+    const otp = randomInt(100000, 1000000).toString();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    const otpRow = await this.prisma.emailOtp.create({
+      data: {
+        email,
+        purpose: 'center_register',
+        codeHash: digestToken(`${otp}:${email}`),
+        payload: draft,
+        expiresAt,
+      },
+    });
+
+    try {
+      await this.mailer.sendRegistrationOtp({
+        to: email,
+        otp,
+        centerName: draft.centerName,
+        adminName: draft.name,
+      });
+    } catch (err) {
+      await this.prisma.emailOtp.delete({ where: { id: otpRow.id } }).catch(() => undefined);
+      throw err;
+    }
+
+    await this.prisma.emailOtp.deleteMany({
+      where: {
+        email,
+        purpose: 'center_register',
+        usedAt: null,
+        id: { not: otpRow.id },
+      },
+    });
+
+    return {
+      otpSent: true,
+      email,
+      expiresInSeconds: 600,
+    };
+  }
+
+  async verifyRegistrationOtp(body: unknown) {
+    const input = body as { email?: unknown; otp?: unknown } | null;
+    if (typeof input?.email !== 'string' || typeof input.otp !== 'string') {
+      throw new BadRequestException('Email and 6-digit OTP are required.');
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const otp = input.otp.trim();
+    if (!email || !/^\d{6}$/.test(otp)) {
+      throw new BadRequestException('Enter a valid 6-digit OTP code.');
+    }
+
+    const record = await this.prisma.emailOtp.findFirst({
+      where: { email, purpose: 'center_register', usedAt: null },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!record || record.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('OTP expired or not found. Please request a new code.');
+    }
+
+    if (record.attempts >= 5) {
+      throw new BadRequestException('Too many incorrect OTP attempts. Please request a new code.');
+    }
+
+    const expected = Buffer.from(record.codeHash, 'hex');
+    const actual = Buffer.from(digestToken(`${otp}:${email}`), 'hex');
+    const match = expected.length === actual.length && timingSafeEqual(expected, actual);
+
+    if (!match) {
+      await this.prisma.emailOtp.update({
+        where: { id: record.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new BadRequestException('Invalid verification code. Please try again.');
+    }
+
+    const draft = record.payload as {
+      name: string;
+      centerName: string;
+      orgName: string;
+      phone: string | null;
+      country?: string;
+      state?: string | null;
+      district?: string | null;
+      address: string | null;
+      passwordHash: string;
+    };
+
+    const exists = await this.users.emailExistsInCenterAccounts(email);
+    if (exists) {
+      throw new ConflictException('A center admin with this email already exists.');
+    }
+
+    const baseSlug =
+      draft.orgName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '') || 'center';
+    const slug = `${baseSlug}-${randomBytes(3).toString('hex')}`;
+    const token = randomBytes(32).toString('hex');
+    const now = new Date();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await tx.emailOtp.update({
+        where: { id: record.id },
+        data: { usedAt: now },
+      });
+
+      const org = await tx.organization.create({
+        data: {
+          slug,
+          name: draft.orgName,
+          contactEmail: email,
+          ownerName: draft.name,
+          ownerEmail: email,
+          status: 'unpurchased',
+          ownershipStatus: 'verified',
+          subscription: {
+            create: {
+              plan: MEMBERSHIP_PLANS.single.name,
+              status: 'unpurchased',
+              maxCenters: MEMBERSHIP_PLANS.single.maxVenues,
+              maxStations: MEMBERSHIP_PLANS.single.maxStations,
+              features: MEMBERSHIP_PLANS.single.features,
+              priceInr: MEMBERSHIP_PLANS.single.baseAmountInr,
+              renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+            },
+          },
+          ownerInvitation: {
+            create: {
+              email,
+              status: 'accepted',
+            },
+          },
+        },
+      });
+
+      const venue = await tx.venue.create({
+        data: {
+          orgId: org.id,
+          name: draft.centerName,
+          address: draft.address,
+          country: draft.country || 'India',
+          state: draft.state || null,
+          district: draft.district || null,
+          phone: draft.phone,
+          email,
+          timezone: 'Asia/Kolkata',
+          status: 'active',
+          billingRule: 'slab_30m',
+          floorPlan: {
+            width: 960,
+            height: 580,
+            gridSize: 20,
+            elements: [
+              {
+                id: 'room-main',
+                type: 'room',
+                x: 20,
+                y: 20,
+                w: 920,
+                h: 540,
+                label: draft.centerName,
+                color: '#171923',
+              },
+            ],
+          },
+        },
+      });
+
+      const admin = await tx.centerAdmin.create({
+        data: {
+          orgId: org.id,
+          venueId: venue.id,
+          name: draft.name,
+          email,
+          role: 'center_admin',
+          canonicalRole: 'OWNER',
+          passwordHash: draft.passwordHash,
+          enabled: true,
+        },
+      });
+
+      await tx.centerSession.create({
+        data: {
+          tokenHash: digestToken(token),
+          adminId: admin.id,
+          venueId: venue.id,
+          expiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
+        },
+      });
+
+      await tx.auditEvent.create({
+        data: {
+          actorEmail: email,
+          actorRole: 'OWNER',
+          orgId: org.id,
+          venueId: venue.id,
+          action: 'center_admin.register',
+          entityType: 'Venue',
+          entityId: venue.id,
+          details: `OTP-verified and registered gaming center "${draft.centerName}" (${draft.orgName}) for ${email}.`,
+          reason: 'Self-serve OTP-verified Center Admin registration',
+        },
+      });
+
+      return { org, venue, admin };
+    });
+
+    return {
+      token,
+      maxAge: SESSION_SECONDS,
+      membershipActive: false,
+      subscriptionStatus: 'unpurchased',
+      admin: {
+        id: created.admin.id,
+        name: created.admin.name,
+        email: created.admin.email,
+        role: created.admin.role,
+        canonicalRole: 'OWNER',
+        venueId: created.venue.id,
+        venueName: created.venue.name,
+        orgId: created.org.id,
+        orgName: created.org.name,
+      },
+    };
+  }
+
+  async register() {
+    throw new BadRequestException(
+      'Email OTP verification is required before completing registration.',
+    );
+  }
+
+  private getRazorpayCredentials() {
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_SECRET_KEY?.trim();
+    if (!keyId || !keySecret) {
+      throw new BadRequestException(
+        'Razorpay payment gateway is not configured (RAZORPAY_KEY_ID / RAZORPAY_SECRET_KEY).',
+      );
+    }
+    return { keyId, keySecret };
+  }
+
+  async getPurchaseStatus(authorization?: string) {
+    const principal = await this.access.resolveCenterPrincipal(authorization, false);
+    const org = principal.venue.organization;
+    const sub = org.subscription;
+    const subscriptionStatus = sub?.status ?? org.status ?? 'unpurchased';
+    const purchased =
+      subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased';
+
+    const plans = [MEMBERSHIP_PLANS.single, MEMBERSHIP_PLANS.owner];
+    const activePlan =
+      resolveMaxCentersEntitlement(sub) > 1
+        ? MEMBERSHIP_PLANS.owner
+        : MEMBERSHIP_PLANS.single;
+
+    return {
+      purchased,
+      subscriptionStatus,
+      organizationStatus: org.status,
+      plan: sub?.plan || activePlan.name,
+      maxCenters: resolveMaxCentersEntitlement(sub),
+      centerName: principal.venue.name,
+      adminName: principal.name,
+      adminEmail: principal.email,
+      adminPhone: principal.venue.phone ?? null,
+      baseAmountInr: activePlan.baseAmountInr,
+      gstRatePercent: MEMBERSHIP_GST_PERCENT,
+      baseAmountPaise: activePlan.baseAmountPaise,
+      gstAmountPaise: activePlan.gstAmountPaise,
+      totalAmountPaise: activePlan.totalAmountPaise,
+      gstAmountDisplay: activePlan.gstAmountDisplay,
+      totalAmountDisplay: activePlan.totalAmountDisplay,
+      plans,
+      supportEmail: process.env.APP_MAIL?.trim() || 'haberrystudio@gmail.com',
+    };
+  }
+
+  async createPurchaseOrder(body: unknown, authorization?: string) {
+    const principal = await this.access.resolveCenterPrincipal(authorization, false);
+    const org = principal.venue.organization;
+    const sub = org.subscription;
+    const subscriptionStatus = sub?.status ?? org.status ?? 'unpurchased';
+
+    if (subscriptionStatus !== 'unpurchased' && org.status !== 'unpurchased') {
+      throw new BadRequestException('Membership is already active for this organization.');
+    }
+
+    const input = body as { planKey?: unknown } | null;
+    const rawKey =
+      typeof input?.planKey === 'string' ? input.planKey.trim().toLowerCase() : 'single';
+    if (rawKey !== 'single' && rawKey !== 'owner') {
+      throw new BadRequestException(
+        'Please select a valid membership plan (single or owner).',
+      );
+    }
+    const selectedPlan = MEMBERSHIP_PLANS[rawKey];
+
+    const { keyId, keySecret } = this.getRazorpayCredentials();
+    const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
+    const receipt = `pl_${selectedPlan.key}_${principal.venueId.slice(0, 6)}_${Date.now().toString(36)}`.slice(
+      0,
+      40,
+    );
+
+    let rzpRes: Response;
+    try {
+      rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          amount: selectedPlan.totalAmountPaise,
+          currency: 'INR',
+          receipt,
+          notes: {
+            orgId: principal.orgId,
+            venueId: principal.venueId,
+            centerName: principal.venue.name,
+            adminEmail: principal.email,
+            planKey: selectedPlan.key,
+            plan: selectedPlan.name,
+            maxVenues: String(selectedPlan.maxVenues),
+            baseAmountInr: String(selectedPlan.baseAmountInr),
+            gstPercent: String(MEMBERSHIP_GST_PERCENT),
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new BadRequestException(
+        'Could not connect to Razorpay gateway right now. Please try again.',
+      );
+    }
+
+    if (!rzpRes.ok) {
+      const errBody = await rzpRes.json().catch(() => null);
+      const description =
+        errBody?.error?.description ||
+        'Razorpay refused order creation. Check API keys.';
+      throw new BadRequestException(description);
+    }
+
+    const order = (await rzpRes.json()) as {
+      id: string;
+      amount: number;
+      currency: string;
+    };
+
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await this.prisma.emailOtp.create({
+      data: {
+        email: principal.email,
+        purpose: 'center_membership_order',
+        codeHash: digestToken(order.id),
+        payload: {
+          orderId: order.id,
+          orgId: principal.orgId,
+          venueId: principal.venueId,
+          adminId: principal.adminId,
+          planKey: selectedPlan.key,
+          planName: selectedPlan.name,
+          maxVenues: selectedPlan.maxVenues,
+          maxStations: selectedPlan.maxStations,
+          baseAmountInr: selectedPlan.baseAmountInr,
+          totalAmountDisplay: selectedPlan.totalAmountDisplay,
+          amountPaise: selectedPlan.totalAmountPaise,
+        },
+        expiresAt,
+      },
+    });
+
+    return {
+      keyId,
+      orderId: order.id,
+      amountPaise: order.amount ?? selectedPlan.totalAmountPaise,
+      currency: order.currency || 'INR',
+      planKey: selectedPlan.key,
+      planName: selectedPlan.name,
+      maxCenters: selectedPlan.maxVenues,
+      totalAmountDisplay: selectedPlan.totalAmountDisplay,
+      centerName: principal.venue.name,
+      adminName: principal.name,
+      adminEmail: principal.email,
+      adminPhone: principal.venue.phone ?? '',
+    };
+  }
+
+  async verifyPurchasePayment(body: unknown, authorization?: string) {
+    const principal = await this.access.resolveCenterPrincipal(authorization, false);
+    const input = body as {
+      razorpay_order_id?: unknown;
+      razorpay_payment_id?: unknown;
+      razorpay_signature?: unknown;
+    } | null;
+
+    if (
+      typeof input?.razorpay_order_id !== 'string' ||
+      typeof input?.razorpay_payment_id !== 'string' ||
+      typeof input?.razorpay_signature !== 'string'
+    ) {
+      throw new BadRequestException(
+        'Incomplete Razorpay payment verification payload.',
+      );
+    }
+
+    const orderId = input.razorpay_order_id.trim();
+    const paymentId = input.razorpay_payment_id.trim();
+    const signature = input.razorpay_signature.trim();
+
+    if (!orderId || !paymentId || !signature) {
+      throw new BadRequestException('Invalid Razorpay payment details.');
+    }
+
+    const { keySecret } = this.getRazorpayCredentials();
+    const expectedHex = createHmac('sha256', keySecret)
+      .update(`${orderId}|${paymentId}`)
+      .digest('hex');
+
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    const actualBuf = Buffer.from(signature, 'hex');
+    const validSignature =
+      actualBuf.length === expectedBuf.length &&
+      timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!validSignature) {
+      throw new BadRequestException(
+        'Invalid Razorpay signature. Membership activation was rejected.',
+      );
+    }
+
+    const orderRecord = await this.prisma.emailOtp.findFirst({
+      where: {
+        email: principal.email,
+        purpose: 'center_membership_order',
+        codeHash: digestToken(orderId),
+        usedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!orderRecord) {
+      const sub = principal.venue.organization.subscription;
+      if (sub && sub.status !== 'unpurchased') {
+        return { purchased: true, status: sub.status, planName: sub.plan };
+      }
+      throw new BadRequestException(
+        'Matching Razorpay order record was not found or already used.',
+      );
+    }
+
+    const payload = orderRecord.payload as {
+      orgId?: string;
+      venueId?: string;
+      planKey?: MembershipPlanKey;
+    };
+    if (payload.orgId !== principal.orgId) {
+      throw new ForbiddenException('Order belongs to a different gaming center.');
+    }
+
+    const planKey: MembershipPlanKey = payload.planKey === 'owner' ? 'owner' : 'single';
+    const purchasedPlan = MEMBERSHIP_PLANS[planKey];
+
+    const now = new Date();
+    const renewsAt = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.update({
+        where: { id: orderRecord.id },
+        data: { usedAt: now },
+      }),
+      this.prisma.organization.update({
+        where: { id: principal.orgId },
+        data: { status: 'active' },
+      }),
+      this.prisma.subscription.update({
+        where: { orgId: principal.orgId },
+        data: {
+          plan: purchasedPlan.name,
+          status: 'active',
+          maxCenters: purchasedPlan.maxVenues,
+          maxStations: purchasedPlan.maxStations,
+          priceInr: purchasedPlan.baseAmountInr,
+          renewsAt,
+          features: [...purchasedPlan.features, 'Windows Counter', 'Offline Sync Outbox'],
+        },
+      }),
+      this.prisma.auditEvent.create({
+        data: {
+          actorEmail: principal.email,
+          actorRole: principal.canonicalRole,
+          orgId: principal.orgId,
+          venueId: principal.venueId,
+          action: 'center_admin.membership_purchased',
+          entityType: 'Organization',
+          entityId: principal.orgId,
+          details: `Verified Razorpay payment ${paymentId} (Order: ${orderId}) — ${purchasedPlan.name}: ₹${purchasedPlan.baseAmountInr.toLocaleString('en-IN')} + 18% GST (₹${purchasedPlan.totalAmountDisplay} total) for "${principal.venue.name}".`,
+          reason: 'Self-serve Razorpay membership checkout completed',
+        },
+      }),
+    ]);
+
+    return {
+      purchased: true,
+      status: 'active',
+      planKey: purchasedPlan.key,
+      planName: purchasedPlan.name,
+      maxCenters: purchasedPlan.maxVenues,
+    };
+  }
+
+  async recordPurchaseFailure(body: unknown, authorization?: string) {
+    const principal = await this.access.resolveCenterPrincipal(authorization, false);
+    const input = body as {
+      orderId?: unknown;
+      paymentId?: unknown;
+      code?: unknown;
+      reason?: unknown;
+      planName?: unknown;
+    } | null;
+
+    const orderId =
+      typeof input?.orderId === 'string' ? input.orderId.trim().slice(0, 80) : '';
+    const paymentId =
+      typeof input?.paymentId === 'string' ? input.paymentId.trim().slice(0, 80) : '';
+    const code = typeof input?.code === 'string' ? input.code.trim().slice(0, 80) : '';
+    const reason =
+      typeof input?.reason === 'string' && input.reason.trim()
+        ? input.reason.trim().slice(0, 300)
+        : 'Payment declined or interrupted';
+    const planName =
+      typeof input?.planName === 'string' && input.planName.trim()
+        ? input.planName.trim().slice(0, 80)
+        : 'Membership';
+
+    await this.audit.record({
+      actorEmail: principal.email,
+      actorRole: principal.canonicalRole,
+      orgId: principal.orgId,
+      venueId: principal.venueId,
+      action: 'center_admin.membership_payment_failed',
+      entityType: 'Organization',
+      entityId: principal.orgId,
+      details: `Razorpay checkout failed for "${principal.venue.name}" (${planName}): ${reason}${code ? ` [${code}]` : ''}${orderId ? ` (Order: ${orderId})` : ''}${paymentId ? ` (Payment: ${paymentId})` : ''}.`,
+      reason: 'Recorded failed payment attempt on onboarding checkout',
+    });
+
+    return { recorded: true };
+  }
+}

@@ -1,0 +1,183 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import {
+  createCenterAdmin,
+  createOrganization,
+  createPlatformAdmin,
+  createRelease,
+  createVenueForOrg,
+  registerDevice,
+  resolveDeviceSync,
+  sessionCookie,
+  setSubscriptionStatus,
+  superAdminLogin,
+  toggleReleasePause,
+  updateCenterAdmin,
+  updateOrganization,
+  updatePlatformAdmin,
+  updateSubscription,
+  updateVenue,
+} from "@/services";
+
+async function requireToken() {
+  const token = (await cookies()).get(sessionCookie)?.value;
+  if (!token) throw new Error("Unauthorized");
+  return token;
+}
+
+export async function signIn(_previous: string, form: FormData) {
+  let session: { token: string; maxAge: number };
+  try {
+    const response = await superAdminLogin({
+      email: form.get("email"),
+      password: form.get("password"),
+    });
+    if (response.status === 429) return "Too many attempts. Try again in a minute.";
+    if (response.status === 400 || response.status === 401) {
+      return "Invalid email or password.";
+    }
+    if (!response.ok) return "Sign-in is temporarily unavailable.";
+    session = await response.json();
+  } catch {
+    return "Sign-in is temporarily unavailable.";
+  }
+
+  (await cookies()).set(sessionCookie, session.token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: session.maxAge,
+  });
+  redirect("/super-admin");
+}
+
+export async function createOrganizationAction(data: Record<string, unknown>) {
+  const res = await createOrganization(await requireToken(), data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function updateOrganizationAction(
+  id: string,
+  data: { name?: string; ownerName?: string; ownerEmail?: string; status?: string },
+) {
+  const res = await updateOrganization(await requireToken(), id, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function createVenueAction(
+  orgId: string,
+  data: Record<string, unknown>,
+) {
+  const res = await createVenueForOrg(await requireToken(), orgId, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function updateVenueAction(
+  id: string,
+  data: Record<string, unknown>,
+) {
+  const res = await updateVenue(await requireToken(), id, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function createCenterAdminAction(
+  venueId: string,
+  data: { name: string; email: string; password: string; role?: string },
+) {
+  const res = await createCenterAdmin(await requireToken(), venueId, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function updateCenterAdminAction(
+  id: string,
+  data: { name?: string; role?: string; enabled?: boolean; password?: string },
+) {
+  const res = await updateCenterAdmin(await requireToken(), id, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function setSubscriptionStatusAction(id: string, status: string) {
+  const res = await setSubscriptionStatus(await requireToken(), id, status);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function updateSubscriptionAction(
+  id: string,
+  data: {
+    plan?: string;
+    status?: string;
+    maxStations?: number;
+    priceInr?: number;
+    features?: string[];
+  },
+) {
+  const res = await updateSubscription(await requireToken(), id, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function registerDeviceAction(data: {
+  venueId: string;
+  name: string;
+  machineId: string;
+  deviceType?: string;
+  appVersion?: string;
+}) {
+  const res = await registerDevice(await requireToken(), data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function resolveDeviceSyncAction(id: string) {
+  const res = await resolveDeviceSync(await requireToken(), id);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function createPlatformAdminAction(data: {
+  name: string;
+  email: string;
+  password: string;
+  role: string;
+}) {
+  const res = await createPlatformAdmin(await requireToken(), data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function updatePlatformAdminAction(
+  id: string,
+  data: { name?: string; role?: string; enabled?: boolean; password?: string },
+) {
+  const res = await updatePlatformAdmin(await requireToken(), id, data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function createReleaseAction(data: {
+  channel: string;
+  version: string;
+  releaseNotes: string;
+  downloadUrl?: string;
+}) {
+  const res = await createRelease(await requireToken(), data);
+  revalidatePath("/super-admin");
+  return res;
+}
+
+export async function toggleReleasePauseAction(id: string) {
+  const res = await toggleReleasePause(await requireToken(), id);
+  revalidatePath("/super-admin");
+  return res;
+}

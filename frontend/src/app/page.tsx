@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-[#0a0a0c] text-white flex items-center justify-center p-4">
+    <main className="min-h-screen bg-[#0b0a09] text-white flex items-center justify-center p-4">
       <div className="text-center">
         <h1 className="text-xl font-bold mb-2">PlayLedger</h1>
         <p className="text-sm text-zinc-400 mb-4">Redirecting to Game Center Admin console...</p>

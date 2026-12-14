@@ -31,7 +31,7 @@ export function BillingSlipModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#14151c] border border-zinc-700 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs print:bg-white print:text-black">
+      <div className="bg-[#141312] border border-zinc-700 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs print:bg-white print:text-black">
         {/* Header */}
         <div className="flex items-start justify-between border-b border-zinc-800 pb-4 mb-4">
           <div>
@@ -65,6 +65,7 @@ export function BillingSlipModal({
             <span className="text-[10px] text-zinc-500 block">Player / Customer</span>
             <strong className="text-white">{slip.customerName}</strong>
           </div>
+          {slip.billType !== "group" && (<>
           <div>
             <span className="text-[10px] text-zinc-500 block">Started At</span>
             <span className="text-zinc-300">{new Date(slip.startedAt).toLocaleTimeString("en-IN")}</span>
@@ -73,8 +74,10 @@ export function BillingSlipModal({
             <span className="text-[10px] text-zinc-500 block">Stopped At</span>
             <span className="text-zinc-300">{new Date(slip.endedAt).toLocaleTimeString("en-IN")}</span>
           </div>
+          </>)}
         </div>
 
+        {slip.billType !== "group" && (<>
         {/* Time & Pause Exclusion Breakdown */}
         <div className="space-y-2 border-b border-zinc-800 pb-4 mb-4">
           <div className="flex justify-between text-zinc-400">
@@ -90,15 +93,25 @@ export function BillingSlipModal({
             <span className="font-mono">{formatDuration(slip.activeSeconds)}</span>
           </div>
         </div>
+        </>)}
 
         {/* Rate Snapshot & Price Calculation */}
         <div className="space-y-2 border-b border-zinc-800 pb-4 mb-4">
-          <div className="flex justify-between text-zinc-400">
-            <span>Rate Snapshot ({slip.billingRule === "pro_rata" ? "Pro-Rata" : "30-Min / Hourly Slab"})</span>
-            <span className="text-zinc-200">
-              ₹{slip.halfHourRateInr}/30m • ₹{slip.hourlyRateInr}/hr
-            </span>
-          </div>
+          {slip.billType === "group" ? (
+            (slip.items ?? []).map((it: any) => (
+              <div key={it.id} className="flex justify-between gap-3 text-zinc-400">
+                <span>{it.description}{it.quantity > 1 ? ` × ${it.quantity}` : ""}</span>
+                <span>₹{Math.round(it.totalPaise / 100).toLocaleString("en-IN")}</span>
+              </div>
+            ))
+          ) : (
+  <div className="flex justify-between text-zinc-400">
+              <span>Rate Snapshot ({slip.billingRule === "pro_rata" ? "Pro-Rata" : "30-Min / Hourly Slab"})</span>
+              <span className="text-zinc-200">
+                ₹{slip.halfHourRateInr}/30m • ₹{slip.hourlyRateInr}/hr
+              </span>
+            </div>
+          )}
           <div className="flex justify-between text-zinc-300">
             <span>Subtotal</span>
             <span className="font-semibold">₹{Number(slip.subtotalInr).toLocaleString("en-IN")}</span>

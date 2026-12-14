@@ -11,6 +11,7 @@ import { BillingModule } from './modules/billing/billing.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { BusinessesModule } from './modules/businesses/businesses.module';
 import { CentersModule } from './modules/centers/centers.module';
+import { ExpensesModule } from './modules/expenses/expenses.module';
 import { FloorPlansModule } from './modules/floor-plans/floor-plans.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
@@ -49,6 +50,7 @@ import { UsersModule } from './modules/users/users.module';
     InventoryModule,
     PlayersModule,
     ShiftsModule,
+    ExpensesModule,
     ReportsModule,
   ],
   controllers: [AppController],

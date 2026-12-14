@@ -4,7 +4,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { cleanPlayerPriceTable } from '../pricing/player-price-table';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 
@@ -41,6 +43,7 @@ export class StationsService {
       halfHourRateInr?: number;
       extraControllerPaise?: number;
       perPlayerPricing?: boolean;
+      playerPriceTable?: unknown;
       gamesInstalled?: string[];
       totalControllers?: number;
       specs?: string;
@@ -85,6 +88,7 @@ export class StationsService {
             Math.round(Number(input.extraControllerPaise) || 5000),
           ),
           perPlayerPricing: Boolean(input.perPlayerPricing),
+          ...(cleanPlayerPriceTable(input.playerPriceTable) ? { playerPriceTable: cleanPlayerPriceTable(input.playerPriceTable) as object } : {}),
           gamesInstalled: Array.isArray(input.gamesInstalled)
             ? input.gamesInstalled.map((g) => String(g).trim()).filter(Boolean)
             : [],
@@ -131,6 +135,7 @@ export class StationsService {
       halfHourRateInr?: number;
       extraControllerPaise?: number;
       perPlayerPricing?: boolean;
+      playerPriceTable?: unknown;
       gamesInstalled?: string[];
       totalControllers?: number;
       workingControllers?: number;
@@ -159,6 +164,10 @@ export class StationsService {
       data.extraControllerPaise = Math.max(0, Math.round(Number(input.extraControllerPaise) || 0));
     }
     if (input.perPlayerPricing !== undefined) data.perPlayerPricing = Boolean(input.perPlayerPricing);
+    if (input.playerPriceTable !== undefined) {
+      // null or an empty table clears it, so the station goes back to its normal price.
+      data.playerPriceTable = cleanPlayerPriceTable(input.playerPriceTable) ?? Prisma.DbNull;
+    }
     if (Array.isArray(input.gamesInstalled)) {
       data.gamesInstalled = input.gamesInstalled.map((g) => String(g).trim()).filter(Boolean);
     }

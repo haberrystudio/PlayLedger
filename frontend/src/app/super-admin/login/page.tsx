@@ -19,54 +19,28 @@ export default async function Login({ searchParams }: PageProps<"/super-admin/lo
   const { notice } = await searchParams;
 
   return (
-    <main className="relative h-dvh w-full bg-[#fdf6dc] flex items-center justify-center p-4 overflow-hidden">
-      {/* Clean Curved Forest-Green Horizon */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[38%] z-0 overflow-hidden">
-        <svg
-          className="w-full h-full"
-          viewBox="0 0 1440 380"
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M0 190 Q720 65 1440 190 L1440 380 L0 380 Z"
-            fill="#07501f"
-          />
-        </svg>
-      </div>
+    <main className="h-dvh w-full grid grid-cols-1 lg:grid-cols-2 bg-zinc-950 overflow-hidden">
+      <section aria-labelledby="login-title" className="flex items-center justify-center px-6 text-zinc-50">
+        <div className="w-full max-w-sm">
+          <div className="flex items-center justify-center gap-2 mb-4">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-orange-500 text-sm font-black text-zinc-950">P</span>
+            <span className="font-bold tracking-tight">PlayLedger</span>
+          </div>
+          <h1 id="login-title" className="text-3xl font-bold text-center mb-1.5">Super admin</h1>
+          <p className="text-xs text-zinc-400 text-center mb-6">Platform admin access</p>
 
-      {/* Centered Forest-Green Login Card */}
-      <section
-        aria-labelledby="login-title"
-        className="relative z-10 w-full max-w-[390px] sm:max-w-[420px] rounded-[20px] bg-[#074d1e] px-7 py-8 sm:px-9 sm:py-10 shadow-[0_26px_65px_rgba(6,38,16,0.42)] text-white"
-      >
-        <div className="flex items-center justify-center gap-1.5 mb-2">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[#a2e54b] text-[11px] font-black text-[#063816]">
-            P
-          </span>
-          <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#b9e8b8]">
-            PlayLedger Super Admin
-          </span>
+          {notice === "session" && (
+            <p role="status" className="mb-4 rounded-full border border-zinc-700 px-3.5 py-1.5 text-center text-xs text-zinc-300">
+              Signed out of this browser. Sign in again to continue.
+            </p>
+          )}
+
+          <LoginForm />
         </div>
-
-        <h1
-          id="login-title"
-          className="text-3xl sm:text-[34px] font-extrabold tracking-tight text-white text-center mb-6"
-        >
-          Login
-        </h1>
-
-        {notice === "session" && (
-          <p
-            role="status"
-            className="mb-4 rounded-full bg-white/15 border border-white/25 px-3.5 py-1.5 text-center text-[11px] font-medium text-[#e4f7e5]"
-          >
-            Signed out of this browser. Sign in again to continue.
-          </p>
-        )}
-
-        <LoginForm />
       </section>
+      <div className="hidden lg:block lx-hero" aria-hidden="true">
+        <p>Every<br />floor.</p>
+      </div>
     </main>
   );
 }

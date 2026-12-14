@@ -84,6 +84,7 @@ export class CentersService {
             where: { status: { in: ['active', 'paused'] } },
             orderBy: { startedAt: 'desc' },
             take: 1,
+            include: { billingSlip: { include: { items: true } } },
           },
         },
       }),
@@ -107,7 +108,7 @@ export class CentersService {
         where: { venueId, paymentStatus: { not: 'merged_into_group' } },
         orderBy: { issuedAt: 'desc' },
         take: 60,
-        include: { items: true, payments: true },
+        include: { items: true, payments: true, session: { select: { groupName: true } } },
       }),
       this.prisma.shift.findFirst({
         where: { venueId, status: 'open' },

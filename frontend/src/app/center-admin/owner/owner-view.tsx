@@ -295,9 +295,9 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0e0f12] text-zinc-100 flex flex-col">
+    <div className="min-h-screen bg-[#0e0d0c] text-zinc-100 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#12141a]/95 backdrop-blur-md px-5 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#131211]/95 backdrop-blur-md px-5 sm:px-8 py-3.5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center font-black text-white shadow-lg shadow-orange-500/20 shrink-0">
             P
@@ -358,32 +358,32 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
 
         {/* Owner KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Game Centers</div>
             <div className="text-2xl font-extrabold text-white mt-1 tabular-nums">
               {data.centers.length}{" "}
               <span className="text-xs font-semibold text-zinc-500">/ {data.maxCenters}</span>
             </div>
           </div>
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Total Stations</div>
             <div className="text-2xl font-extrabold text-white mt-1 tabular-nums">
               {totalStations}
             </div>
           </div>
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Branch Staff Logins</div>
             <div className="text-2xl font-extrabold text-white mt-1 tabular-nums">
               {staffCount}
             </div>
           </div>
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Live Sessions</div>
             <div className="text-2xl font-extrabold text-orange-400 mt-1 tabular-nums">
               {totalActiveSessions}
             </div>
           </div>
-          <div className="col-span-2 lg:col-span-1 rounded-2xl bg-[#16171d] border border-zinc-800 p-4">
+          <div className="col-span-2 lg:col-span-1 rounded-2xl bg-[#161514] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Total Collected Revenue</div>
             <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
               ₹{totalRevenueInr.toLocaleString("en-IN")}
@@ -424,7 +424,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
                 type="button"
                 disabled={data.centers.length >= data.maxCenters}
                 onClick={() => setIsCreateCenterOpen(true)}
-                className="px-4 py-2 rounded-lg bg-[#a2e54b] hover:bg-[#93da38] text-zinc-950 font-bold text-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                className="px-4 py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold text-xs transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 + Create Game Center
               </button>
@@ -438,7 +438,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
                   }));
                   setIsCreateStaffOpen(true);
                 }}
-                className="px-4 py-2 rounded-lg bg-[#a2e54b] hover:bg-[#93da38] text-zinc-950 font-bold text-xs transition cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold text-xs transition cursor-pointer"
               >
                 + Create Staff Login
               </button>
@@ -452,7 +452,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
             {data.centers.map((c, idx) => (
               <article
                 key={c.id}
-                className="rounded-2xl bg-[#16171d] border border-zinc-800 hover:border-orange-500/40 p-5 flex flex-col justify-between gap-4 transition"
+                className="rounded-2xl bg-[#161514] border border-zinc-800 hover:border-orange-500/40 p-5 flex flex-col justify-between gap-4 transition"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -539,7 +539,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
 
         {/* TAB 2: STAFF & ACCESS */}
         {tab === "staff" && (
-          <section className="rounded-2xl bg-[#16171d] border border-zinc-800 overflow-hidden">
+          <section className="rounded-2xl bg-[#161514] border border-zinc-800 overflow-hidden">
             <div className="px-5 py-4 border-b border-zinc-800 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-bold text-white">Staff Accounts &amp; Branch Access</h2>
@@ -664,7 +664,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
       {/* MODAL: CREATE GAME CENTER */}
       {isCreateCenterOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-lg bg-[#16171d] border border-zinc-800 rounded-2xl p-6 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
+          <div className="w-full max-w-lg bg-[#161514] border border-zinc-800 rounded-2xl p-6 text-white shadow-2xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-base font-bold text-white">Create New Game Center</h3>
@@ -868,7 +868,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-5 py-2 rounded-lg bg-[#a2e54b] hover:bg-[#93da38] text-zinc-950 font-bold disabled:opacity-60 cursor-pointer"
+                  className="px-5 py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold disabled:opacity-60 cursor-pointer"
                 >
                   {isPending ? "Creating…" : "Create Game Center"}
                 </button>
@@ -881,7 +881,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
       {/* MODAL: CREATE STAFF LOGIN */}
       {isCreateStaffOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#16171d] border border-zinc-800 rounded-2xl p-6 text-white shadow-2xl">
+          <div className="w-full max-w-md bg-[#161514] border border-zinc-800 rounded-2xl p-6 text-white shadow-2xl">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-base font-bold text-white">Create Staff Login</h3>
@@ -997,7 +997,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-5 py-2 rounded-lg bg-[#a2e54b] hover:bg-[#93da38] text-zinc-950 font-bold disabled:opacity-60 cursor-pointer"
+                  className="px-5 py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold disabled:opacity-60 cursor-pointer"
                 >
                   {isPending ? "Creating…" : "Create Staff Account"}
                 </button>
@@ -1010,7 +1010,7 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
       {/* MODAL: RESET STAFF PASSWORD */}
       {resetTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#16171d] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
+          <div className="w-full max-w-sm bg-[#161514] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
             <h3 className="text-sm font-bold text-white">Reset Password for {resetTarget.name}</h3>
             <p className="text-[11px] text-zinc-400 mt-0.5 mb-3">{resetTarget.email}</p>
 

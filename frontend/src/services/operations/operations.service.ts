@@ -153,6 +153,22 @@ export async function closeShiftWithCount(
   return parseJsonOrThrow(res, "Failed to close shift");
 }
 
+// Expenses
+export async function fetchExpenses(token: string) {
+  const res = await centerAdminRequest("expenses", { headers: { Authorization: `Bearer ${token}` } });
+  return parseJsonOrThrow(res, "Failed to load expenses");
+}
+
+export async function createExpense(token: string, data: Record<string, unknown>) {
+  const res = await centerAdminRequest("expenses", { method: "POST", headers: authJsonHeaders(token), body: JSON.stringify(data) });
+  return parseJsonOrThrow(res, "Failed to save the expense");
+}
+
+export async function deleteExpense(token: string, id: string) {
+  const res = await centerAdminRequest(`expenses/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  return parseJsonOrThrow(res, "Failed to remove the expense");
+}
+
 // Reports, Tournaments & Offline Sync
 export async function fetchReportsSummary(
   token: string,

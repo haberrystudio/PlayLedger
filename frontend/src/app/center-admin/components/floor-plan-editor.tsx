@@ -20,6 +20,7 @@ export interface FloorStation {
   hourlyRateInr: number;
   halfHourRateInr: number;
   specs?: string | null;
+  playerPriceTable?: Record<string, { half: number; hour: number }> | null;
   status: string;
   floorX: number | null;
   floorY: number | null;
@@ -52,11 +53,11 @@ interface FloorPlanEditorProps {
 type ToolType = "select" | "room" | "zone" | "wall" | "desk" | "door";
 
 const TOOL_DEFAULTS: Record<Exclude<ToolType, "select">, { label: string; color: string }> = {
-  room: { label: "Gaming Hall", color: "#171923" },
-  zone: { label: "Gaming Zone", color: "#ff5500" },
-  wall: { label: "Wall", color: "#52525b" },
+  room: { label: "Gaming Hall", color: "#191817" },
+  zone: { label: "Gaming Zone", color: "#ff5a1f" },
+  wall: { label: "Wall", color: "#525150" },
   desk: { label: "Reception Desk", color: "#f59e0b" },
-  door: { label: "Entrance Door", color: "#a1a1aa" },
+  door: { label: "Entrance Door", color: "#a3a29d" },
 };
 
 const CANVAS_W = 960;
@@ -371,9 +372,9 @@ export function FloorPlanEditor({
   const unplacedStations = localStations.filter((s) => !s.isPlacedOnFloor);
 
   return (
-    <div className="space-y-4">
+    <div className="mg-editor">
       {/* TOP TOOLBAR */}
-      <div className="panel-card p-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mg-card mg-bar-top">
         <div className="flex items-center gap-2 flex-wrap">
           <div className="period-toggle">
             <button
@@ -381,14 +382,14 @@ export function FloorPlanEditor({
               onClick={() => setMode("edit")}
               className={`period-toggle-btn ${mode === "edit" ? "period-toggle-active" : ""}`}
             >
-              ✎ Edit Layout
+              Edit the plan
             </button>
             <button
               type="button"
               onClick={() => setMode("live")}
               className={`period-toggle-btn ${mode === "live" ? "period-toggle-active" : ""}`}
             >
-              ● Live Floor Status
+              See live
             </button>
           </div>
 
@@ -396,23 +397,20 @@ export function FloorPlanEditor({
             <div className="flex items-center gap-1.5 ml-2 flex-wrap">
               {(
                 [
-                  { id: "select", label: "↖ Select / Drag" },
-                  { id: "room", label: "▭ Draw Room" },
-                  { id: "zone", label: "⬚ Draw Zone" },
-                  { id: "wall", label: "▬ Wall" },
-                  { id: "desk", label: "▣ Counter Desk" },
-                  { id: "door", label: "▯ Door" },
+                  { id: "select", label: "Move" },
+                  { id: "room", label: "Room" },
+                  { id: "zone", label: "Area" },
+                  { id: "wall", label: "Wall" },
+                  { id: "desk", label: "Counter" },
+                  { id: "door", label: "Door" },
                 ] as const
               ).map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTool(t.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition ${
-                    tool === t.id
-                      ? "bg-orange-500 text-white border-orange-500"
-                      : "bg-zinc-900 text-zinc-300 border-zinc-800 hover:bg-zinc-800"
-                  }`}
+                  className="mg-tool"
+                  aria-pressed={tool === t.id}
                 >
                   {t.label}
                 </button>
@@ -429,28 +427,27 @@ export function FloorPlanEditor({
             type="button"
             disabled={isPending}
             onClick={handleSave}
-            className="share-btn"
+            className="mg-btn is-main"
           >
-            {isPending ? "Saving..." : "💾 Save Floor Plan"}
+            {isPending ? "Saving..." : "Save plan"}
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div className="mg-editor-split">
         {/* MAIN 2D SVG CANVAS */}
-        <div className="xl:col-span-9 panel-card p-3">
-          <div className="flex items-center justify-between mb-2 text-[11px] text-zinc-400">
+        <div className="mg-card mg-canvas">
+          <div className="mg-card-head mg-tip">
             <span>
               {mode === "edit"
                 ? tool === "select"
-                  ? "Drag shapes or stations to reposition (20px grid snap). Drag bottom-right corner handle to resize."
-                  : `Click and drag on the grid to draw a ${tool}.`
-                : "Live View: Click any placed station to Start, Pause, Resume, or Stop its session."}
+                  ? "Drag a station or shape to move it. Pull its orange corner to resize."
+                  : "Press on the grid and drag to draw."
+                : "Tap a station to start, pause or end its session."}
             </span>
-            <span className="font-mono text-zinc-500">960×580px • 20px grid</span>
           </div>
 
-          <div className="w-full overflow-x-auto rounded-xl border border-zinc-800 bg-[#0b0c10]">
+          <div className="w-full overflow-x-auto rounded-xl border border-zinc-800 bg-[#0b0a09]">
             <svg
               ref={svgRef}
               viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
@@ -464,7 +461,7 @@ export function FloorPlanEditor({
                   <path
                     d={`M ${GRID} 0 L 0 0 0 ${GRID}`}
                     fill="none"
-                    stroke="#1b1d28"
+                    stroke="#1d1c1b"
                     strokeWidth="1"
                   />
                 </pattern>
@@ -496,7 +493,7 @@ export function FloorPlanEditor({
                       rx={el.type === "wall" || el.type === "door" ? 2 : 8}
                       fill={el.color}
                       fillOpacity={fillOpacity}
-                      stroke={isSelected ? "#ffffff" : el.type === "room" ? "#3b3f54" : el.color}
+                      stroke={isSelected ? "#fffffa" : el.type === "room" ? "#3f3e3d" : el.color}
                       strokeWidth={isSelected ? 2 : el.type === "zone" ? 1.5 : 2}
                       strokeDasharray={el.type === "zone" ? "6 4" : undefined}
                     />
@@ -504,7 +501,7 @@ export function FloorPlanEditor({
                       <text
                         x={el.x + 10}
                         y={el.y + 18}
-                        fill={el.type === "room" ? "#9ca3af" : "#f4f4f5"}
+                        fill={el.type === "room" ? "#a3a29d" : "#f5f4ef"}
                         fontSize="11"
                         fontWeight="700"
                         style={{ pointerEvents: "none" }}
@@ -519,8 +516,8 @@ export function FloorPlanEditor({
                         width={12}
                         height={12}
                         rx={2}
-                        fill="#ff5500"
-                        stroke="#ffffff"
+                        fill="#ff5a1f"
+                        stroke="#fffffa"
                         strokeWidth={1.5}
                         style={{ cursor: "nwse-resize" }}
                         onPointerDown={(e) => startDragElement(e, el, "resize-element")}
@@ -537,9 +534,9 @@ export function FloorPlanEditor({
                   y={drawDraft.y}
                   width={drawDraft.w}
                   height={drawDraft.h}
-                  fill="#ff5500"
+                  fill="#ff5a1f"
                   fillOpacity={0.22}
-                  stroke="#ff5500"
+                  stroke="#ff5a1f"
                   strokeWidth={2}
                   strokeDasharray="4 3"
                 />
@@ -556,12 +553,12 @@ export function FloorPlanEditor({
 
                 const statusColors =
                   st.status === "occupied"
-                    ? { bg: "#431807", border: "#ff5500", dot: "#ff5500", text: "#fb923c" }
+                    ? { bg: "#431807", border: "#ff5a1f", dot: "#ff5a1f", text: "#fb923c" }
                     : st.status === "paused"
                       ? { bg: "#422006", border: "#f59e0b", dot: "#f59e0b", text: "#fbbf24" }
                       : st.status === "maintenance"
-                        ? { bg: "#18181b", border: "#52525b", dot: "#71717a", text: "#a1a1aa" }
-                        : { bg: "#062e22", border: "#10b981", dot: "#10b981", text: "#34d399" };
+                        ? { bg: "#171615", border: "#525150", dot: "#737271", text: "#a3a29d" }
+                        : { bg: "#201f1e", border: "#10b981", dot: "#10b981", text: "#34d399" };
 
                 const cx = sx + sw / 2;
                 const cy = sy + sh / 2;
@@ -580,20 +577,20 @@ export function FloorPlanEditor({
                       height={sh}
                       rx={10}
                       fill={statusColors.bg}
-                      stroke={isSelected ? "#ffffff" : statusColors.border}
+                      stroke={isSelected ? "#fffffa" : statusColors.border}
                       strokeWidth={isSelected ? 2.5 : 1.75}
                     />
                     <circle cx={sx + 13} cy={sy + 15} r={4} fill={statusColors.dot} />
-                    <text x={sx + 22} y={sy + 18} fill="#ffffff" fontSize="11" fontWeight="700">
+                    <text x={sx + 22} y={sy + 18} fill="#fffffa" fontSize="11" fontWeight="700">
                       {st.name.length > 14 ? st.name.slice(0, 13) + "…" : st.name}
                     </text>
                     <text x={sx + 10} y={sy + 35} fill={statusColors.text} fontSize="10" fontWeight="700">
                       {st.stationType.toUpperCase()} • ₹{st.halfHourRateInr}/30m
                     </text>
-                    <text x={sx + 10} y={sy + 52} fill="#d4d4d8" fontSize="9.5" fontWeight="600">
+                    <text x={sx + 10} y={sy + 52} fill="#d5d4cf" fontSize="9.5" fontWeight="600">
                       {liveSession ? `▶ ${liveSession.customerName}` : st.status.toUpperCase()}
                     </text>
-                    <text x={sx + 10} y={sy + 66} fill="#71717a" fontSize="9">
+                    <text x={sx + 10} y={sy + 66} fill="#737271" fontSize="9">
                       ₹{st.hourlyRateInr}/hr
                     </text>
                     {isSelected && (
@@ -603,8 +600,8 @@ export function FloorPlanEditor({
                         width={12}
                         height={12}
                         rx={2}
-                        fill="#ff5500"
-                        stroke="#ffffff"
+                        fill="#ff5a1f"
+                        stroke="#fffffa"
                         strokeWidth={1.5}
                         style={{ cursor: "nwse-resize" }}
                         onPointerDown={(e) => startDragStation(e, st, "resize-station")}
@@ -618,10 +615,10 @@ export function FloorPlanEditor({
         </div>
 
         {/* RIGHT INSPECTOR & STATION PALETTE */}
-        <div className="xl:col-span-3 space-y-4">
+        <div className="mg-stack">
           {/* SELECTED ITEM INSPECTOR */}
           {mode === "edit" && (selectedElement || selectedStation) && (
-            <div className="panel-card p-4 border-orange-500/30">
+            <div className="mg-card is-picked">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-orange-400">
                   {selectedElement ? `Edit ${selectedElement.type}` : "Placed Station"}
@@ -629,9 +626,9 @@ export function FloorPlanEditor({
                 <button
                   type="button"
                   onClick={deleteSelectedElement}
-                  className="text-[11px] text-red-400 hover:underline font-semibold"
+                  className="mg-btn is-bad"
                 >
-                  {selectedElement ? "Delete Shape" : "Remove from Map"}
+                  {selectedElement ? "Delete shape" : "Take off the plan"}
                 </button>
               </div>
 
@@ -653,7 +650,7 @@ export function FloorPlanEditor({
                   <div>
                     <label className="text-zinc-400 block mb-1">Accent Color</label>
                     <div className="flex gap-1.5">
-                      {["#ff5500", "#3b82f6", "#10b981", "#f59e0b", "#a855f7", "#171923", "#52525b"].map((c) => (
+                      {["#ff5a1f", "#3b82f6", "#10b981", "#f59e0b", "#a855f7", "#191817", "#525150"].map((c) => (
                         <button
                           key={c}
                           type="button"
@@ -684,9 +681,9 @@ export function FloorPlanEditor({
                   <button
                     type="button"
                     onClick={rotateSelectedStation}
-                    className="w-full py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-semibold"
+                    className="mg-btn"
                   >
-                    ↻ Rotate 90° ({selectedStation.floorRotation || 0}°)
+                    Turn it ({selectedStation.floorRotation || 0}°)
                   </button>
                 </div>
               )}
@@ -694,80 +691,62 @@ export function FloorPlanEditor({
           )}
 
           {/* STATIONS PALETTE */}
-          <div className="panel-card p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-3">
-              Center Stations ({localStations.length})
-            </h3>
-
+          <div className="mg-card">
             {unplacedStations.length > 0 && (
-              <div className="mb-4">
-                <span className="text-[10px] font-semibold text-amber-400 block mb-1.5">
-                  Unplaced Stations ({unplacedStations.length})
-                </span>
-                <div className="space-y-1.5 max-h-44 overflow-y-auto">
-                  {unplacedStations.map((st) => (
-                    <div key={st.id} className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-lg px-2.5 py-2 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-white truncate">{st.name}</div>
-                        <div className="text-[10px] text-zinc-400">{st.stationType} • ₹{st.hourlyRateInr}/hr</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => placeStation(st.id)}
-                        className="px-2 py-1 rounded bg-orange-500 text-white font-semibold text-[10px] hover:bg-orange-600 shrink-0"
-                      >
-                        + Place
-                      </button>
-                    </div>
-                  ))}
+              <>
+                <div className="mg-card-head">
+                  <div>
+                    <h2>Not on the plan: {unplacedStations.length}</h2>
+                    <p>Press Add to put one on the grid.</p>
+                  </div>
                 </div>
-              </div>
+                <ul className="mg-list is-short">
+                  {unplacedStations.map((st) => (
+                    <li key={st.id}>
+                      <div className="mg-grow">
+                        <b>{st.name}</b>
+                        <span>{st.stationType}</span>
+                      </div>
+                      <button type="button" className="mg-btn is-main" onClick={() => placeStation(st.id)}>
+                        Add
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
 
-            <div>
-              <span className="text-[10px] font-semibold text-emerald-400 block mb-1.5">
-                Placed on Floor ({placedStations.length})
-              </span>
-              <div className="space-y-1.5 max-h-60 overflow-y-auto">
-                {placedStations.length === 0 ? (
-                  <p className="text-[11px] text-zinc-500">Click &ldquo;+ Place&rdquo; above to drop stations onto your floor plan.</p>
-                ) : (
-                  placedStations.map((st) => (
-                    <div
-                      key={st.id}
+            <div className="mg-card-head mg-placed">
+              <div>
+                <h2>On the plan: {placedStations.length}</h2>
+              </div>
+            </div>
+            {placedStations.length === 0 ? (
+              <p className="mg-empty">Nothing yet.</p>
+            ) : (
+              <ul className="mg-list is-short">
+                {placedStations.map((st) => (
+                  <li key={st.id} data-picked={selectedId === st.id ? "" : undefined}>
+                    <button
+                      type="button"
+                      className="mg-grow mg-pick"
                       onClick={() => {
                         setSelectedId(st.id);
                         setSelectedKind("station");
                       }}
-                      className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
-                        selectedId === st.id
-                          ? "bg-orange-500/15 border-orange-500/40 text-white"
-                          : "bg-zinc-900/70 border-zinc-800 text-zinc-300"
-                      }`}
                     >
-                      <div className="min-w-0">
-                        <span className="font-semibold block truncate">{st.name}</span>
-                        <span className="text-[10px] text-zinc-500">
-                          {st.stationType} • ({st.floorX}, {st.floorY})
-                        </span>
-                      </div>
-                      {mode === "edit" && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            unplaceStation(st.id);
-                          }}
-                          className="text-[10px] text-zinc-500 hover:text-red-400 ml-2"
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
+                      <b>{st.name}</b>
+                      <span>{st.stationType}</span>
+                    </button>
+                    {mode === "edit" && (
+                      <button type="button" className="mg-btn is-bad" onClick={() => unplaceStation(st.id)}>
+                        Remove
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       </div>

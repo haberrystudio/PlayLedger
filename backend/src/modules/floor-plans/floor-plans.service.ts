@@ -54,6 +54,7 @@ export class FloorPlansService {
         height?: number;
         gridSize?: number;
         elements?: unknown[];
+        outline?: unknown;
       };
       stationPlacements?: Array<{
         stationId: string;
@@ -88,11 +89,31 @@ export class FloorPlansService {
       }
     }
 
+    // The floor's own shape: a list of corners. Anything that is not a clean list is dropped.
+    const rawOutline = input.floorPlan.outline;
+    const outline =
+      Array.isArray(rawOutline) &&
+      rawOutline.length >= 3 &&
+      rawOutline.length <= 64 &&
+      rawOutline.every(
+        (pt) =>
+          pt &&
+          typeof pt === 'object' &&
+          Number.isFinite((pt as { x: number }).x) &&
+          Number.isFinite((pt as { y: number }).y),
+      )
+        ? rawOutline.map((pt) => ({
+            x: Math.min(Math.max(Math.round((pt as { x: number }).x), 0), 4000),
+            y: Math.min(Math.max(Math.round((pt as { y: number }).y), 0), 4000),
+          }))
+        : undefined;
+
     const cleanFloorPlan = {
       width: Number(input.floorPlan.width) || 960,
       height: Number(input.floorPlan.height) || 580,
       gridSize: Number(input.floorPlan.gridSize) || 20,
       elements: input.floorPlan.elements,
+      ...(outline ? { outline } : {}),
     };
 
     await this.prisma.$transaction(async (tx) => {

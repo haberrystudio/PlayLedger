@@ -1,205 +1,135 @@
 "use client";
 
+import { useState } from "react";
+
 interface CenterSidebarProps {
   activeNav: string;
   onNavSelect: (nav: string) => void;
   centerName: string;
   activeSessionsCount: number;
   unpaidSlipsCount: number;
-  waitingQueueCount?: number;
-  lowStockCount?: number;
-  openIssuesCount?: number;
 }
 
-export function CenterSidebar({
-  activeNav,
-  onNavSelect,
-  centerName,
-  activeSessionsCount,
-  unpaidSlipsCount,
-  waitingQueueCount = 0,
-  lowStockCount = 0,
-  openIssuesCount = 0,
-}: CenterSidebarProps) {
+const ICONS: Record<string, string> = {
+  floor: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z",
+  sales: "M3 4h2l2.2 11h10.6L20 7H6M9 20h.01M17 20h.01",
+  dues: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2",
+  money: "M4 20V10M10 20V4M16 20v-7M22 20H2",
+  bills: "M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6",
+  log: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
+  products: "M4 8 12 4l8 4v8l-8 4-8-4V8ZM4 8l8 4 8-4M12 12v8",
+  members: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2.5 21a6.5 6.5 0 0 1 13 0M17 11a3 3 0 1 0 0-6M18 15a5.5 5.5 0 0 1 3.5 6",
+  settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
+  expenses: "M4 7h16v12H4zM4 7l2-3h12l2 3M15 13h2",
+  more: "M4 12h2M11 12h2M18 12h2",
+};
+
+type Item = { id: string; label: string; icon: string };
+
+// The daily screens are one tap away. `phone` items also sit in the phone's bottom bar.
+const GROUPS: { title: string; items: (Item & { phone?: boolean })[] }[] = [
+  {
+    title: "Floor",
+    items: [
+      { id: "Live Floor", label: "Floor", icon: "floor", phone: true },
+      { id: "Counter Sales", label: "Counter sales", icon: "sales", phone: true },
+      { id: "Dues", label: "Dues", icon: "dues", phone: true },
+    ],
+  },
+  {
+    title: "Money",
+    items: [
+      { id: "Finance", label: "Dashboard", icon: "money", phone: true },
+      { id: "Counter POS", label: "Bills", icon: "bills" },
+      { id: "Expenses", label: "Expenses", icon: "expenses" },
+      { id: "Session Log", label: "Session log", icon: "log" },
+      { id: "Inventory", label: "Products", icon: "products" },
+      { id: "Players & Passes", label: "Members", icon: "members" },
+    ],
+  },
+];
+
+const MORE: [string, string][] = [
+  ["Bookings & Queue", "Bookings and queue"],
+  ["Stations & Rates", "Stations and rates"],
+  ["Equipment", "Equipment"],
+  ["Shifts & Cash", "Cash drawer"],
+  ["Reports & More", "Reports"],
+];
+
+function Icon({ name }: { name: string }) {
   return (
-    <aside className="dashboard-sidebar-fixed">
-      <div className="sidebar-brand">
-        <div className="brand-logo-glow">
-          <svg viewBox="0 0 24 24" fill="none" className="w-5 h-5 text-white" stroke="currentColor" strokeWidth="2.5">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
-          </svg>
-        </div>
-        <div className="min-w-0">
-          <span className="brand-title block truncate">PlayLedger</span>
-          <span className="text-[10px] text-orange-400 font-semibold block truncate">{centerName}</span>
-        </div>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessionsCount, unpaidSlipsCount }: CenterSidebarProps) {
+  const [open, setOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const inMore = MORE.some(([id]) => id === activeNav);
+  const badges: Record<string, number> = { "Live Floor": activeSessionsCount, Dues: unpaidSlipsCount };
+  const go = (id: string) => {
+    setOpen(false);
+    onNavSelect(id);
+  };
+  const item = (m: Item, cls = "") => (
+    <button key={m.id} type="button" onClick={() => go(m.id)} className={`lx-item ${cls}`} aria-current={activeNav === m.id ? "page" : undefined}>
+      <Icon name={m.icon} />
+      <span>{m.label}</span>
+      {badges[m.id] > 0 && <em>{badges[m.id]}</em>}
+    </button>
+  );
+  const settings = { id: "Center Settings", label: "Settings", icon: "settings" };
+
+  return (
+    <aside className="lx-rail" aria-label={`${centerName} menu`}>
+      <div className="lx-brand">
+        <div className="lx-mark" aria-hidden="true">P</div>
+        <strong>{centerName}</strong>
       </div>
-
-      <nav className="sidebar-nav mt-2 overflow-y-auto pr-1">
-        <div className="sidebar-section-label pt-1">COUNTER &amp; FLOOR</div>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Live Floor")}
-          className={`nav-item ${activeNav === "Live Floor" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <span>Live Floor</span>
-          {activeSessionsCount > 0 && (
-            <span className="nav-badge bg-orange-500/20 text-orange-400 border border-orange-500/30">
-              {activeSessionsCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Counter POS")}
-          className={`nav-item ${activeNav === "Counter POS" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
-          </svg>
-          <span>Counter POS &amp; Bills</span>
-          {unpaidSlipsCount > 0 && (
-            <span className="nav-badge bg-amber-500/20 text-amber-400 border border-amber-500/30">
-              {unpaidSlipsCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Bookings & Queue")}
-          className={`nav-item ${activeNav === "Bookings & Queue" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-          <span>Bookings &amp; Queue</span>
-          {waitingQueueCount > 0 && (
-            <span className="nav-badge bg-sky-500/20 text-sky-400 border border-sky-500/30">
-              {waitingQueueCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Floor Editor")}
-          className={`nav-item ${activeNav === "Floor Editor" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-          </svg>
-          <span>2D Floor Editor</span>
-        </button>
-
-        <div className="sidebar-section-label">OPERATIONS &amp; SETUP</div>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Stations & Rates")}
-          className={`nav-item ${activeNav === "Stations & Rates" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-          </svg>
-          <span>Stations &amp; Rates</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Players & Passes")}
-          className={`nav-item ${activeNav === "Players & Passes" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0" />
-          </svg>
-          <span>Players &amp; Passes</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Inventory")}
-          className={`nav-item ${activeNav === "Inventory" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-          </svg>
-          <span>Inventory</span>
-          {lowStockCount > 0 && (
-            <span className="nav-badge bg-red-500/20 text-red-400 border border-red-500/30">
-              {lowStockCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Equipment")}
-          className={`nav-item ${activeNav === "Equipment" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z" />
-          </svg>
-          <span>Equipment</span>
-          {openIssuesCount > 0 && (
-            <span className="nav-badge bg-amber-500/20 text-amber-400 border border-amber-500/30">
-              {openIssuesCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Shifts & Cash")}
-          className={`nav-item ${activeNav === "Shifts & Cash" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2z" />
-          </svg>
-          <span>Shifts &amp; Cash</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Reports & More")}
-          className={`nav-item ${activeNav === "Reports & More" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-          </svg>
-          <span>Reports &amp; More</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavSelect("Center Settings")}
-          className={`nav-item ${activeNav === "Center Settings" ? "nav-item-active" : ""}`}
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-          </svg>
-          <span>Center Settings</span>
+      <nav>
+        {GROUPS.map((g) => (
+          <div className="lx-group" key={g.title}>
+            <h2>{g.title}</h2>
+            {g.items.map((m) => item(m, m.phone ? "is-phone" : "is-wide"))}
+          </div>
+        ))}
+        <div className="lx-group is-wide">
+          <button type="button" className="lx-item is-wide" onClick={() => setMoreOpen((v) => !v)} aria-expanded={moreOpen || inMore}>
+            <Icon name="more" />
+            <span>More</span>
+          </button>
+          {(moreOpen || inMore) &&
+            MORE.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => go(id)} className="lx-item lx-sub is-wide" aria-current={activeNav === id ? "page" : undefined}>
+                <span>{label}</span>
+              </button>
+            ))}
+          {item(settings, "is-wide")}
+        </div>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="lx-item lx-phone-more" aria-expanded={open}>
+          <Icon name="more" />
+          <span>More</span>
         </button>
       </nav>
-
-      <div className="upgrade-card">
-        <div className="flex items-center gap-1.5 font-semibold text-white text-xs">
-          <span>INR Billing Active</span>
-          <span>₹</span>
-        </div>
-        <p className="text-[11px] text-zinc-400 mt-1 leading-snug">
-          End play releases station immediately; bills queue under Awaiting Payment.
-        </p>
-        <div className="flex items-center justify-between gap-2 mt-2">
-          <span className="text-[10px] text-emerald-400 font-medium">● Center Scoped</span>
-        </div>
-      </div>
+      {open && (
+        <>
+          <button type="button" className="lx-scrim" aria-label="Close menu" onClick={() => setOpen(false)} />
+          <div className="lx-sheet">
+            {[
+              ...GROUPS.flatMap((g) => g.items.filter((m) => !m.phone).map((m) => [m.id, m.label] as [string, string])),
+              ...MORE,
+              [settings.id, settings.label] as [string, string],
+            ].map(([id, label]) => (
+              <button key={id} type="button" onClick={() => go(id)} aria-current={activeNav === id ? "page" : undefined}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </aside>
   );
 }

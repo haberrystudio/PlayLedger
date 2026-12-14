@@ -20,7 +20,7 @@ export function LoginForm() {
           required
           placeholder="Username or work email"
           aria-label="Work email"
-          className="w-full rounded-full bg-[#4b8a57]/85 border border-white/10 pl-5 pr-11 py-3 text-sm text-white placeholder:text-white/80 outline-none focus:bg-[#539660] focus:border-white/40 focus:ring-2 focus:ring-white/25 transition"
+          className="w-full rounded-full bg-zinc-900 border border-zinc-800 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 transition"
         />
         <span
           className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-white"
@@ -43,7 +43,7 @@ export function LoginForm() {
           required
           placeholder="Password"
           aria-label="Password"
-          className="w-full rounded-full bg-[#4b8a57]/85 border border-white/10 pl-5 pr-11 py-3 text-sm text-white placeholder:text-white/80 outline-none focus:bg-[#539660] focus:border-white/40 focus:ring-2 focus:ring-white/25 transition"
+          className="w-full rounded-full bg-zinc-900 border border-zinc-800 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/30 transition"
         />
         <button
           type="button"
@@ -64,16 +64,10 @@ export function LoginForm() {
         </button>
       </div>
 
-      <div className="flex items-center justify-between px-2 pt-0.5">
-        <span className="text-xs font-medium text-white/90">
-          Platform Admin Access
-        </span>
-      </div>
-
       {error && (
         <p
           role="alert"
-          className="rounded-full bg-[#fef2f2] border border-[#fecaca] px-3.5 py-1.5 text-center text-xs font-semibold text-[#991b1b]"
+          className="rounded-full bg-red-500/10 border border-red-500/30 px-3.5 py-1.5 text-center text-xs font-semibold text-red-400"
         >
           {error}
         </p>
@@ -82,7 +76,7 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-full bg-white hover:bg-[#f2fceb] active:scale-[0.99] text-[#074d1e] font-bold py-3 text-sm transition shadow-md cursor-pointer disabled:opacity-60"
+        className="w-full rounded-full bg-orange-500 hover:bg-orange-400 active:scale-[0.99] text-zinc-950 font-bold py-3 text-sm transition shadow-md cursor-pointer disabled:opacity-60"
       >
         {pending ? "Signing in…" : "Login"}
       </button>

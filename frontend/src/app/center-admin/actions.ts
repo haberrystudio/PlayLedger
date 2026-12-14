@@ -30,6 +30,9 @@ import {
   deleteStation,
   extendSession,
   fetchReportsSummary,
+  fetchExpenses,
+  createExpense,
+  deleteExpense,
   issuePlayerPass,
   openShift,
   pauseSession,
@@ -395,6 +398,7 @@ export async function createStationAction(data: {
   hourlyRateInr: number;
   halfHourRateInr: number;
   specs?: string;
+  playerPriceTable?: Record<string, { half: number; hour: number }> | null;
 }) {
   const res = await createStation(await requireCenterToken(), data);
   revalidatePath("/center-admin");
@@ -409,6 +413,7 @@ export async function updateStationAction(
     hourlyRateInr?: number;
     halfHourRateInr?: number;
     specs?: string;
+    playerPriceTable?: Record<string, { half: number; hour: number }> | null;
     status?: string;
   },
 ) {
@@ -427,6 +432,7 @@ export async function startSessionAction(data: {
   stationId: string;
   customerName: string;
   customerPhone?: string;
+  groupName?: string;
   durationMinutes?: number;
   sessionMode?: string;
   playerCount?: number;
@@ -679,6 +685,18 @@ export async function closeShiftWithCountAction(
   const res = await closeShiftWithCount(await requireCenterToken(), shiftId, data);
   revalidatePath("/center-admin");
   return res;
+}
+
+export async function getExpensesAction() {
+  return fetchExpenses(await requireCenterToken());
+}
+
+export async function createExpenseAction(data: Record<string, unknown>) {
+  return createExpense(await requireCenterToken(), data);
+}
+
+export async function deleteExpenseAction(id: string) {
+  return deleteExpense(await requireCenterToken(), id);
 }
 
 export async function getReportsSummaryAction(query: {

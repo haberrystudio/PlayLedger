@@ -193,14 +193,14 @@ export function SearchableSelect({
         {selectedOption?.badge && (
           <span className="text-sm leading-none">{selectedOption.badge}</span>
         )}
-        <span className="font-semibold text-zinc-800 tabular-nums">
+        <span className="font-semibold text-zinc-100 tabular-nums">
           {selectedOption?.meta || selectedOption?.value || value}
         </span>
       </span>
     ) : (
       <span
         className={`truncate ${
-          selectedOption ? "text-zinc-900 font-medium" : "text-zinc-400"
+          selectedOption ? "text-zinc-50 font-medium" : "text-zinc-400"
         }`}
       >
         {selectedOption ? (
@@ -220,15 +220,15 @@ export function SearchableSelect({
 
   const triggerClass =
     variant === "phone-prefix"
-      ? `flex items-center justify-between gap-1 bg-zinc-50 hover:bg-[#f4fce8] border-r border-zinc-200 pl-3 pr-2 py-2 text-xs outline-none shrink-0 cursor-pointer transition ${
-          open ? "bg-[#f4fce8] text-[#3d730a]" : ""
+      ? `flex items-center justify-between gap-1 bg-zinc-800 hover:bg-[#1b110d] border-r border-zinc-800 pl-3 pr-2 py-2 text-xs outline-none shrink-0 cursor-pointer transition ${
+          open ? "bg-[#1b110d] text-[#3d730a]" : ""
         }`
-      : `w-full flex items-center justify-between gap-1.5 rounded-full border bg-white px-3 py-2 text-xs sm:text-sm outline-none transition ${
+      : `w-full flex items-center justify-between gap-1.5 rounded-full border bg-zinc-900 px-3 py-2 text-xs sm:text-sm outline-none transition ${
           disabled
-            ? "border-zinc-200 bg-zinc-50 text-zinc-400 cursor-not-allowed"
+            ? "border-zinc-800 bg-zinc-800 text-zinc-400 cursor-not-allowed"
             : open
-            ? "border-[#78c828] ring-2 ring-[#a2e54b]/35 cursor-pointer"
-            : "border-zinc-200 hover:border-zinc-300 cursor-pointer"
+            ? "border-[#ff5a1f] ring-2 ring-[#ff5a1f]/35 cursor-pointer"
+            : "border-zinc-800 hover:border-zinc-700 cursor-pointer"
         }`;
 
   const menu =
@@ -245,10 +245,10 @@ export function SearchableSelect({
               transform: coords.openUpward ? "translateY(-100%)" : undefined,
               zIndex: 9999,
             }}
-            className="rounded-2xl border border-zinc-200/90 bg-white/95 backdrop-blur-md shadow-[0_20px_50px_-12px_rgba(20,45,10,0.22)] ring-1 ring-black/5 overflow-hidden animate-in fade-in duration-100"
+            className="rounded-2xl border border-zinc-800/90 bg-zinc-900/95 backdrop-blur-md shadow-[0_20px_50px_-12px_rgba(20,45,10,0.22)] ring-1 ring-black/5 overflow-hidden animate-in fade-in duration-100"
           >
             {/* Search Box */}
-            <div className="p-2 border-b border-zinc-100 bg-zinc-50/70">
+            <div className="p-2 border-b border-zinc-800 bg-zinc-800/70">
               <div className="relative flex items-center">
                 <svg
                   className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 pointer-events-none"
@@ -270,7 +270,7 @@ export function SearchableSelect({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="w-full rounded-xl border border-zinc-200 bg-white pl-8 pr-7 py-1.5 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#78c828] focus:ring-2 focus:ring-[#a2e54b]/25 transition"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-8 pr-7 py-1.5 text-xs text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/25 transition"
                 />
                 {query ? (
                   <button
@@ -280,7 +280,7 @@ export function SearchableSelect({
                       searchInputRef.current?.focus();
                     }}
                     aria-label="Clear search"
-                    className="absolute right-2 text-zinc-400 hover:text-zinc-700 p-0.5 cursor-pointer"
+                    className="absolute right-2 text-zinc-400 hover:text-zinc-200 p-0.5 cursor-pointer"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -323,10 +323,10 @@ export function SearchableSelect({
                       onClick={() => handleSelect(opt.value)}
                       className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
                         isSelected
-                          ? "bg-[#f4fce8] text-[#3b6e0a] font-semibold"
+                          ? "bg-[#1b110d] text-[#3b6e0a] font-semibold"
                           : isHighlighted
-                          ? "bg-zinc-100 text-zinc-900"
-                          : "text-zinc-700 hover:bg-zinc-50"
+                          ? "bg-zinc-800 text-zinc-50"
+                          : "text-zinc-200 hover:bg-zinc-800"
                       }`}
                     >
                       <span className="flex items-center gap-2 min-w-0">
@@ -344,7 +344,7 @@ export function SearchableSelect({
                             className={`font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
                               isSelected
                                 ? "bg-[#dff6bc] text-[#366408]"
-                                : "bg-zinc-100 text-zinc-500"
+                                : "bg-zinc-800 text-zinc-500"
                             }`}
                           >
                             {opt.meta}
@@ -396,7 +396,7 @@ export function SearchableSelect({
         {triggerContent}
         <svg
           className={`w-3.5 h-3.5 shrink-0 text-zinc-400 transition-transform duration-150 ${
-            open ? "rotate-180 text-[#6cb821]" : ""
+            open ? "rotate-180 text-[#ff7a47]" : ""
           }`}
           fill="none"
           stroke="currentColor"

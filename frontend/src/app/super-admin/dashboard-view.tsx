@@ -1808,7 +1808,7 @@ export function DashboardView({
       {/* MODAL: CREATE ORGANIZATION (+ FIRST CENTER + OPTIONAL CENTER ADMIN) */}
       {isCreateOrgOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Onboard Customer Organization</h2>
               <button type="button" onClick={() => setIsCreateOrgOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
@@ -1911,7 +1911,7 @@ export function DashboardView({
       {/* MODAL: ADD CENTER TO ORGANIZATION */}
       {addVenueOrgId && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Add Gaming Center</h2>
               <button type="button" onClick={() => setAddVenueOrgId(null)} className="text-zinc-400 hover:text-white text-sm">✕</button>
@@ -1971,7 +1971,7 @@ export function DashboardView({
       {/* MODAL: CREATE CENTER ADMIN */}
       {addCenterAdminVenue && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <div>
                 <h2 className="text-base font-bold text-white">Create Center Admin</h2>
@@ -2023,7 +2023,7 @@ export function DashboardView({
       {/* MODAL: EDIT SUBSCRIPTION PLAN */}
       {editingSub && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Edit Plan: {editingSub.organization?.name}</h2>
               <button type="button" onClick={() => setEditingSub(null)} className="text-zinc-400 hover:text-white text-sm">✕</button>
@@ -2098,7 +2098,7 @@ export function DashboardView({
       {/* MODAL: REGISTER DEVICE */}
       {isRegisterDeviceOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Pair Counter Device</h2>
               <button type="button" onClick={() => setIsRegisterDeviceOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
@@ -2151,7 +2151,7 @@ export function DashboardView({
       {/* MODAL: CREATE PLATFORM STAFF ADMIN */}
       {isCreateStaffOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Add Platform Staff Admin</h2>
               <button type="button" onClick={() => setIsCreateStaffOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
@@ -2212,7 +2212,7 @@ export function DashboardView({
       {/* MODAL: PUBLISH RELEASE */}
       {isCreateReleaseOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#14151c] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">Publish Windows Counter Release</h2>
               <button type="button" onClick={() => setIsCreateReleaseOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>

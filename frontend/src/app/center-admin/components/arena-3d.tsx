@@ -3,185 +3,21 @@
 // 3D Arena: a live, real-data isometric view of the venue floor.
 // Built from the same stations and floor-plan elements as the 2D editor, so no extra setup is needed.
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { CameraControls, Grid } from "@react-three/drei";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { CameraControls, Grid, Line } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import type { FloorElement, FloorStation } from "./floor-plan-editor";
 import { formatClock, tileClock, useNowMs } from "./live-timers";
-import { findGameType, type GameModel } from "./game-catalog";
-
-const UNIT = 20; // 20 floor-plan px = 1 world unit
-const CANVAS_W = 960;
-const CANVAS_H = 580;
-const WORLD_W = CANVAS_W / UNIT;
-const WORLD_D = CANVAS_H / UNIT;
-
-type Kind = GameModel | "other";
-
-const KIND_LABEL: Record<Kind, string> = {
-  pc: "PC Gaming",
-  console: "Console Lounge",
-  pool: "Cue Sports",
-  sim: "Simulators",
-  vr: "VR Zone",
-  board: "Board Games",
-  tabletennis: "Table Tennis",
-  gametable: "Table Games",
-  arcade: "Arcade",
-  court: "Courts & Turfs",
-  lane: "Bowling",
-  room: "Rooms",
-  other: "Stations",
-};
-
-const KIND_COLOR: Record<Kind, string> = {
-  pc: "#38bdf8",
-  console: "#a855f7",
-  pool: "#22c55e",
-  sim: "#ff6a1a",
-  vr: "#e879f9",
-  board: "#f59e0b",
-  tabletennis: "#3b82f6",
-  gametable: "#14b8a6",
-  arcade: "#f43f5e",
-  court: "#84cc16",
-  lane: "#eab308",
-  room: "#818cf8",
-  other: "#94a3b8",
-};
-
-/** Courts, lanes and rooms need a bigger footprint in the automatic layout. */
-const KIND_SIZE: Partial<Record<Kind, [number, number]>> = {
-  court: [9, 6.4],
-  lane: [3.6, 9],
-  room: [6.6, 5.4],
-};
-
-function kindOf(stationType: string): Kind {
-  const fromCatalog = findGameType(stationType);
-  if (fromCatalog) return fromCatalog.model;
-  const t = stationType.toLowerCase();
-  if (/(billiard|pool|snooker)/.test(t)) return "pool";
-  if (/(carrom|chess|ludo|board)/.test(t)) return "board";
-  if (/(ps\d|xbox|console|switch|playstation|nintendo)/.test(t)) return "console";
-  if (/(sim|racing|rig|wheel)/.test(t)) return "sim";
-  if (/vr/.test(t)) return "vr";
-  if (/(pc|computer|desktop)/.test(t)) return "pc";
-  if (/(turf|court|cricket|futsal)/.test(t)) return "court";
-  if (/bowl/.test(t)) return "lane";
-  if (/arcade/.test(t)) return "arcade";
-  return "other";
-}
+import { CANVAS_H, CANVAS_W, KIND_LABEL, UNIT, WORLD_D, WORLD_W, layoutStations, toWorldX, toWorldZ, type Kind, type Placed, type Zone } from "./floor-layout";
 
 const COLORS = {
-  ready: "#a2e54b",
-  occupied: "#22e4ff",
-  soon: "#ff3fd0",
-  paused: "#facc15",
-  maintenance: "#71717a",
+  ready: "#58d39b",
+  occupied: "#d9d6cd",
+  soon: "#ff5a1f",
+  paused: "#e5b449",
+  maintenance: "#5f5d58",
 };
-
-interface Placed {
-  station: FloorStation;
-  kind: Kind;
-  x: number; // world center
-  z: number;
-  w: number; // world footprint
-  d: number;
-  rot: number; // radians
-}
-
-interface Zone {
-  id: string;
-  label: string;
-  x: number;
-  z: number;
-  w: number;
-  d: number;
-  color: string;
-}
-
-const toWorldX = (px: number) => px / UNIT - WORLD_W / 2;
-const toWorldZ = (px: number) => px / UNIT - WORLD_D / 2;
-
-/** Places stations: saved floor positions first, then an automatic zone-by-type layout for the rest. */
-function layoutStations(stations: FloorStation[]): { placed: Placed[]; autoZones: Zone[] } {
-  const placed: Placed[] = [];
-  const autoZones: Zone[] = [];
-  const unplaced: FloorStation[] = [];
-
-  for (const st of stations) {
-    if (st.isPlacedOnFloor && st.floorX !== null && st.floorY !== null) {
-      const fw = st.floorW || 110;
-      const fh = st.floorH || 76;
-      placed.push({
-        station: st,
-        kind: kindOf(st.stationType),
-        x: toWorldX(st.floorX + fw / 2),
-        z: toWorldZ(st.floorY + fh / 2),
-        w: Math.max(4, fw / UNIT),
-        d: Math.max(3.4, fh / UNIT),
-        rot: -((st.floorRotation || 0) * Math.PI) / 180,
-      });
-    } else {
-      unplaced.push(st);
-    }
-  }
-
-  if (unplaced.length === 0) return { placed, autoZones };
-
-  // Group unplaced stations by kind into labelled zones, laid out left-to-right, wrapping rows.
-  const groups = new Map<Kind, FloorStation[]>();
-  for (const st of unplaced) {
-    const k = kindOf(st.stationType);
-    groups.set(k, [...(groups.get(k) || []), st]);
-  }
-  const perRow = 4;
-  // Start below anything already placed.
-  let cursorZ = placed.length ? Math.max(...placed.map((p) => p.z + p.d / 2)) + 3 : -WORLD_D / 2 + 3;
-  let cursorX = -WORLD_W / 2 + 2;
-  let rowDepth = 0;
-
-  for (const [kind, list] of groups) {
-    const [cellW, cellD] = KIND_SIZE[kind] || [6.2, 5.4];
-    const cols = Math.min(perRow, list.length);
-    const rows = Math.ceil(list.length / perRow);
-    const zoneW = cols * cellW + 1;
-    const zoneD = rows * cellD + 1.6;
-    if (cursorX + zoneW > WORLD_W / 2 + 6) {
-      cursorX = -WORLD_W / 2 + 2;
-      cursorZ += rowDepth + 3.2;
-      rowDepth = 0;
-    }
-    autoZones.push({
-      id: `auto-${kind}`,
-      label: KIND_LABEL[kind],
-      x: cursorX + zoneW / 2,
-      z: cursorZ + zoneD / 2,
-      w: zoneW,
-      d: zoneD,
-      color: KIND_COLOR[kind],
-    });
-    list.forEach((st, i) => {
-      const c = i % perRow;
-      const r = Math.floor(i / perRow);
-      placed.push({
-        station: st,
-        kind,
-        x: cursorX + 0.5 + c * cellW + cellW / 2,
-        z: cursorZ + 1.1 + r * cellD + cellD / 2,
-        w: cellW - 1.2,
-        d: cellD - 1.4,
-        rot: 0,
-      });
-    });
-    cursorX += zoneW + 2;
-    rowDepth = Math.max(rowDepth, zoneD);
-  }
-
-  return { placed, autoZones };
-}
 
 /** 2100 -> "+35m", 4200 -> "+1h 10m": cannot be mistaken for minutes:seconds. */
 function overLabel(seconds: number): string {
@@ -300,38 +136,144 @@ function NeonFrame({ w, d, color, intensity = 1.6 }: { w: number; d: number; col
   );
 }
 
-function Player({ position, rotation = 0, color, seated = true }: { position: [number, number, number]; rotation?: number; color: string; seated?: boolean }) {
+// People share one set of shapes and one material per colour, so ten players cost the same as one.
+const PERSON = {
+  torso: new THREE.CapsuleGeometry(0.24, 0.34, 4, 12),
+  head: new THREE.SphereGeometry(0.2, 18, 14),
+  hair: new THREE.SphereGeometry(0.215, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+  arm: new THREE.CapsuleGeometry(0.065, 0.36, 4, 8),
+  thigh: new THREE.CapsuleGeometry(0.115, 0.4, 4, 8),
+  leg: new THREE.CapsuleGeometry(0.105, 0.6, 4, 8),
+  shoe: new THREE.BoxGeometry(0.2, 0.1, 0.34),
+};
+const VR_STRAP = new THREE.TorusGeometry(0.215, 0.026, 8, 24);
+const VR_BODY = new THREE.BoxGeometry(0.4, 0.2, 0.17);
+const VR_VISOR = new THREE.BoxGeometry(0.33, 0.12, 0.02);
+const VR_GLOW = new THREE.MeshBasicMaterial({ color: "#59d2ff", toneMapped: false });
+const SKINS = ["#f1c7a1", "#e0ac84", "#c68a62", "#8d5a3b", "#f6d5b8"];
+const HAIRS = ["#1f1a17", "#3a2418", "#5a3a22", "#111827", "#6b4423"];
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+const personMat = (color: string, roughness = 0.75) => {
+  const key = `${color}|${roughness}`;
+  let m = matCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, roughness });
+    matCache.set(key, m);
+  }
+  return m;
+};
+const hashOf = (text: string) => [...text].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+
+function Player({ position, rotation = 0, color, seated = true, headset = false }: { position: [number, number, number]; rotation?: number; color: string; seated?: boolean; headset?: boolean }) {
+  const h = hashOf(color);
+  const skin = personMat(SKINS[h % SKINS.length], 0.8);
+  const hair = personMat(HAIRS[(h >> 3) % HAIRS.length], 0.9);
+  const shirt = personMat(color, 0.7);
+  const trousers = personMat("#1e293b", 0.85);
+  const shoe = personMat("#0f0f12", 0.6);
+  const ty = seated ? 1.25 : 1.45;
+  const hy = seated ? 1.84 : 2.04;
+  // Small, slow movement: breathing, a glance to the side, hands busy on the controls.
+  const phase = (h % 628) / 100;
+  const body = useRef<THREE.Mesh>(null);
+  const headRef = useRef<THREE.Group>(null);
+  const arms = useRef<Array<THREE.Mesh | null>>([]);
+  const sway = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime + phase;
+    if (body.current) body.current.scale.y = 1 + Math.sin(t * 1.7) * 0.012;
+    if (headRef.current) {
+      headRef.current.rotation.y = Math.sin(t * 0.55) * 0.22;
+      headRef.current.position.y = Math.sin(t * 1.7) * 0.006;
+    }
+    arms.current.forEach((arm, i) => {
+      if (!arm) return;
+      const base = seated ? -1.15 : -0.12;
+      arm.rotation.x = base + (seated ? Math.sin(t * 5.2 + i * 1.7) * 0.05 : Math.sin(t * 1.1 + i * 3.1) * 0.05);
+    });
+    if (!seated && sway.current) sway.current.rotation.z = Math.sin(t * 0.9) * 0.015;
+  });
   return (
     <group position={position} rotation={[0, rotation, 0]}>
-      {/* torso */}
-      <mesh position={[0, seated ? 1.25 : 1.45, 0]} castShadow>
-        <boxGeometry args={[0.55, 0.7, 0.32]} />
-        <meshStandardMaterial color={color} roughness={0.7} />
-      </mesh>
-      {/* head */}
-      <mesh position={[0, seated ? 1.82 : 2.02, 0]} castShadow>
-        <boxGeometry args={[0.36, 0.36, 0.36]} />
-        <meshStandardMaterial color="#f1c7a1" roughness={0.8} />
-      </mesh>
-      {/* hair */}
-      <mesh position={[0, seated ? 2.02 : 2.22, -0.02]}>
-        <boxGeometry args={[0.38, 0.08, 0.38]} />
-        <meshStandardMaterial color="#1f1a17" />
-      </mesh>
-      {/* legs */}
+     <group ref={sway}>
+      <mesh ref={body} geometry={PERSON.torso} material={shirt} position={[0, ty, 0]} scale={[1.1, 1, 0.72]} castShadow />
+      <group ref={headRef}>
+        <mesh geometry={PERSON.head} material={skin} position={[0, hy, 0.01]} />
+        <mesh geometry={PERSON.hair} material={hair} position={[0, hy + 0.015, -0.015]} />
+        {headset && (
+          <group position={[0, hy + 0.02, 0]}>
+            {/* strap round the head */}
+            <mesh rotation={[Math.PI / 2, 0, 0]} geometry={VR_STRAP} material={personMat("#1a1a1f", 0.6)} />
+            {/* the headset: a dark box over the eyes with a lit visor */}
+            <mesh position={[0, 0, 0.2]} geometry={VR_BODY} material={personMat("#15151a", 0.45)} />
+            <mesh position={[0, 0, 0.275]} geometry={VR_VISOR} material={VR_GLOW} />
+          </group>
+        )}
+      </group>
+      {[-1, 1].map((side, i) => (
+        <mesh
+          key={side}
+          ref={(el) => {
+            arms.current[i] = el;
+          }}
+          geometry={PERSON.arm}
+          material={shirt}
+          position={seated ? [side * 0.34, 1.32, 0.2] : [side * 0.34, 1.27, 0.03]}
+          rotation={[seated ? -1.15 : -0.12, 0, side * (seated ? 0.08 : 0.06)]}
+        />
+      ))}
       {seated ? (
-        <mesh position={[0, 0.88, 0.25]} castShadow>
-          <boxGeometry args={[0.5, 0.22, 0.6]} />
-          <meshStandardMaterial color="#1e293b" />
-        </mesh>
+        <>
+          {[-1, 1].map((side) => (
+            <group key={side}>
+              <mesh geometry={PERSON.thigh} material={trousers} position={[side * 0.14, 0.9, 0.25]} rotation={[Math.PI / 2, 0, 0]} castShadow />
+              <mesh geometry={PERSON.thigh} material={trousers} position={[side * 0.14, 0.5, 0.55]} />
+              <mesh geometry={PERSON.shoe} material={shoe} position={[side * 0.14, 0.08, 0.63]} />
+            </group>
+          ))}
+        </>
       ) : (
-        <mesh position={[0, 0.55, 0]} castShadow>
-          <boxGeometry args={[0.45, 0.9, 0.28]} />
-          <meshStandardMaterial color="#1e293b" />
-        </mesh>
+        <>
+          {[-1, 1].map((side) => (
+            <group key={side}>
+              <mesh geometry={PERSON.leg} material={trousers} position={[side * 0.12, 0.52, 0]} castShadow />
+              <mesh geometry={PERSON.shoe} material={shoe} position={[side * 0.12, 0.05, 0.06]} />
+            </group>
+          ))}
+        </>
       )}
+     </group>
     </group>
   );
+}
+
+/** Wakes the (otherwise resting) scene a few times a second so people can move. Idle, hidden or reduced-motion: it stops. */
+function Pulse({ active, sceneKey }: { active: boolean; sceneKey: unknown }) {
+  const invalidate = useThree((st) => st.invalidate);
+  const gl = useThree((st) => st.gl);
+  // Shadows are redrawn about once a second and when the layout changes, not on every frame.
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl]);
+  useEffect(() => {
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [gl, invalidate, sceneKey]);
+  useEffect(() => {
+    if (!active) return;
+    const phone = window.matchMedia("(max-width: 760px)").matches;
+    let n = 0;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      if (++n % 10 === 0) gl.shadowMap.needsUpdate = true;
+      invalidate();
+    }, phone ? 125 : 83);
+    return () => window.clearInterval(id);
+  }, [active, gl, invalidate]);
+  return null;
 }
 
 function Screen({ position, w, h, live, color }: { position: [number, number, number]; w: number; h: number; live: boolean; color: string }) {
@@ -521,7 +463,7 @@ function PodModel({ live, accent, player }: { live: boolean; accent: string; pla
         <ringGeometry args={[1.05, 1.2, 48]} />
         <meshStandardMaterial color={accent} emissive={accent} emissiveIntensity={live ? 1.6 : 0.5} toneMapped={false} />
       </mesh>
-      {player && <Player position={[0, 0.2, 0]} color={player} seated={false} />}
+      {player && <Player position={[0, 0.2, 0]} color={player} seated={false} headset />}
     </group>
   );
 }
@@ -822,7 +764,15 @@ function StationNode({
   hovered,
   onHover,
   onClick,
+  drag,
+  picked,
 }: {
+  drag?: {
+    down: (e: ThreeEvent<PointerEvent>, id: string) => void;
+    move: (e: ThreeEvent<PointerEvent>) => void;
+    up: (e: ThreeEvent<PointerEvent>) => void;
+  };
+  picked?: boolean;
   item: Placed;
   nowMs: number;
   hovered: boolean;
@@ -840,12 +790,15 @@ function StationNode({
       rotation={[0, rot, 0]}
       onClick={(e) => {
         e.stopPropagation();
-        onClick?.(st);
+        if (!drag) onClick?.(st);
       }}
+      onPointerDown={drag ? (e) => drag.down(e, st.id) : undefined}
+      onPointerMove={drag?.move}
+      onPointerUp={drag?.up}
       onPointerOver={(e) => {
         e.stopPropagation();
         onHover(st.id);
-        document.body.style.cursor = "pointer";
+        document.body.style.cursor = drag ? "grab" : "pointer";
       }}
       onPointerOut={() => {
         onHover(null);
@@ -855,9 +808,9 @@ function StationNode({
       {/* pad */}
       <mesh position={[0, 0.01, 0]} receiveShadow>
         <boxGeometry args={[w, 0.02, d]} />
-        <meshStandardMaterial color={hovered ? "#1a1d2b" : "#12141d"} roughness={0.9} />
+        <meshStandardMaterial color={hovered ? "#232326" : "#161618"} roughness={0.9} />
       </mesh>
-      <NeonFrame w={w} d={d} color={color} intensity={hovered ? 2.4 : 1.5} />
+      <NeonFrame w={w} d={d} color={picked ? "#ffffff" : color} intensity={hovered || picked ? 1.6 : 0.8} />
 
       {kind === "pc" && <PcModel live={live} accent={screenColor} player={playerColor} />}
       {kind === "console" && <ConsoleModel live={live} accent={screenColor} player={playerColor} />}
@@ -900,22 +853,67 @@ function ZoneMarker({ zone }: { zone: Zone }) {
   );
 }
 
-function ReceptionDesk({ el }: { el: FloorElement }) {
-  const w = Math.max(3, el.w / UNIT);
-  const d = Math.max(1, el.h / UNIT);
+/** The billing counter: a desk with a till screen, a card machine, a cash drawer and a person behind it. */
+type Counter = { x: number; y: number; w: number; h: number };
+type PointerFns = {
+  down: (e: ThreeEvent<PointerEvent>) => void;
+  move: (e: ThreeEvent<PointerEvent>) => void;
+  up: (e: ThreeEvent<PointerEvent>) => void;
+};
+
+function BillingCounter({ c, label, drag, picked }: { c: Counter; label: string; drag?: PointerFns; picked: boolean }) {
+  // A counter that is taller than wide is the same desk turned a quarter.
+  const turned = c.h > c.w;
+  const w = Math.max(3, (turned ? c.h : c.w) / UNIT);
+  const d = Math.max(1.4, (turned ? c.w : c.h) / UNIT);
   return (
-    <group position={[toWorldX(el.x + el.w / 2), 0, toWorldZ(el.y + el.h / 2)]}>
-      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
+    <group position={[toWorldX(c.x + c.w / 2), 0, toWorldZ(c.y + c.h / 2)]} rotation={[0, turned ? -Math.PI / 2 : 0, 0]}>
+      <mesh
+        position={[0, 0.55, 0]}
+        castShadow
+        receiveShadow
+        onPointerDown={drag?.down}
+        onPointerMove={drag?.move}
+        onPointerUp={drag?.up}
+      >
         <boxGeometry args={[w, 1.1, d]} />
-        <meshStandardMaterial color="#1c1f2b" roughness={0.5} />
+        <meshStandardMaterial color={picked ? "#33405f" : "#1c1f2b"} roughness={0.5} />
+      </mesh>
+      <mesh position={[0, 1.13, 0]} castShadow>
+        <boxGeometry args={[w + 0.12, 0.07, d + 0.12]} />
+        <meshStandardMaterial color="#2d3142" roughness={0.4} />
       </mesh>
       <mesh position={[0, 0.35, d / 2 + 0.01]}>
         <boxGeometry args={[w * 0.92, 0.06, 0.02]} />
         <meshStandardMaterial color="#22d3ee" emissive="#22d3ee" emissiveIntensity={2} toneMapped={false} />
       </mesh>
-      <Player position={[0, -0.1, -d / 2 - 0.5]} color="#f8fafc" seated={false} />
+      {/* till screen */}
+      <group position={[-w * 0.22, 1.17, -d * 0.12]} rotation={[0, 0, 0]}>
+        <mesh position={[0, 0.07, 0]}>
+          <boxGeometry args={[0.16, 0.14, 0.16]} />
+          <meshStandardMaterial color="#0b0b0f" />
+        </mesh>
+        <mesh position={[0, 0.42, 0]} rotation={[-0.18, 0, 0]} castShadow>
+          <boxGeometry args={[0.8, 0.52, 0.05]} />
+          <meshStandardMaterial color="#0b0b0f" roughness={0.4} />
+        </mesh>
+        <mesh position={[0, 0.42, 0.03]} rotation={[-0.18, 0, 0]}>
+          <planeGeometry args={[0.7, 0.42]} />
+          <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+        </mesh>
+      </group>
+      {/* card machine and cash drawer */}
+      <mesh position={[w * 0.12, 1.2, d * 0.1]} rotation={[-0.35, 0, 0]} castShadow>
+        <boxGeometry args={[0.3, 0.06, 0.42]} />
+        <meshStandardMaterial color="#101015" roughness={0.5} />
+      </mesh>
+      <mesh position={[w * 0.3, 1.2, 0]} castShadow>
+        <boxGeometry args={[0.7, 0.12, 0.5]} />
+        <meshStandardMaterial color="#3b3f52" roughness={0.5} />
+      </mesh>
+      <Player position={[0, 0, -d / 2 - 0.6]} color="#e2e8f0" seated={false} />
       <TextPlane
-        text={(el.label || "Reception").toUpperCase()}
+        text={(label || "Billing").toUpperCase()}
         color="#22d3ee"
         height={0.8}
         position={[0, 0.04, d / 2 + 1.0]}
@@ -936,34 +934,151 @@ function Wall({ el }: { el: FloorElement }) {
   );
 }
 
-function ArenaShell({ venueName, extentX, extentZ }: { venueName: string; extentX: [number, number]; extentZ: [number, number] }) {
+/** One corner of the floor outline, in floor-plan pixels. */
+type Pt = { x: number; y: number };
+const GRID = 20;
+
+function cleanOutline(raw: unknown): Pt[] | null {
+  if (!Array.isArray(raw) || raw.length < 3) return null;
+  const pts = raw.map((p) => ({ x: Number((p as Pt)?.x), y: Number((p as Pt)?.y) }));
+  return pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)) ? pts : null;
+}
+
+/** The floor, drawn from the outline: a slab, a glowing edge and a low wall along every side. */
+function FloorShape({ points }: { points: Pt[] }) {
+  const geo = useMemo(() => {
+    const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(toWorldX(p.x), -toWorldZ(p.y))));
+    return new THREE.ShapeGeometry(shape);
+  }, [points]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  const loop = points.map((p) => [toWorldX(p.x), 0.05, toWorldZ(p.y)] as [number, number, number]);
+  loop.push(loop[0]);
+  return (
+    <group>
+      <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow>
+        <meshStandardMaterial color="#262838" roughness={0.8} side={THREE.DoubleSide} />
+      </mesh>
+      <Line points={loop} color="#a3a4ff" lineWidth={3} />
+      {points.map((p, i) => {
+        const q = points[(i + 1) % points.length];
+        const ax = toWorldX(p.x);
+        const az = toWorldZ(p.y);
+        const bx = toWorldX(q.x);
+        const bz = toWorldZ(q.y);
+        const len = Math.hypot(bx - ax, bz - az);
+        if (len < 0.01) return null;
+        return (
+          <mesh key={i} position={[(ax + bx) / 2, 0.3, (az + bz) / 2]} rotation={[0, -Math.atan2(bz - az, bx - ax), 0]}>
+            <boxGeometry args={[len, 0.6, 0.2]} />
+            <meshStandardMaterial color="#34364a" roughness={0.9} />
+          </mesh>
+        );
+      })}
+    </group>
+  );
+}
+
+/** Dots to drag the corners, and a small + on every side to add a corner. */
+function ShapeHandles({
+  points,
+  picked,
+  down,
+  move,
+  up,
+  addAfter,
+}: {
+  points: Pt[];
+  picked: number | null;
+  down: (e: ThreeEvent<PointerEvent>, i: number) => void;
+  move: (e: ThreeEvent<PointerEvent>) => void;
+  up: (e: ThreeEvent<PointerEvent>) => void;
+  addAfter: (i: number) => void;
+}) {
+  return (
+    <group>
+      {points.map((p, i) => {
+        const q = points[(i + 1) % points.length];
+        return (
+          <mesh
+            key={`add${i}`}
+            position={[toWorldX((p.x + q.x) / 2), 0.35, toWorldZ((p.y + q.y) / 2)]}
+            renderOrder={11}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              addAfter(i);
+            }}
+          >
+            <sphereGeometry args={[0.32, 16, 12]} />
+            <meshBasicMaterial color="#7b7cf7" transparent opacity={0.85} depthTest={false} toneMapped={false} />
+          </mesh>
+        );
+      })}
+      {points.map((p, i) => (
+        <mesh
+          key={`c${i}`}
+          position={[toWorldX(p.x), 0.4, toWorldZ(p.y)]}
+          renderOrder={12}
+          onPointerDown={(e) => down(e, i)}
+          onPointerMove={move}
+          onPointerUp={up}
+        >
+          <sphereGeometry args={[0.55, 20, 14]} />
+          <meshBasicMaterial color={picked === i ? "#ffffff" : "#ff5a1f"} depthTest={false} toneMapped={false} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+function elements0(floorPlan: { elements?: FloorElement[] } | null): FloorElement | undefined {
+  return (floorPlan?.elements || []).find((e) => e.type === "desk");
+}
+
+function ArenaShell({
+  venueName,
+  extentX,
+  extentZ,
+  walls = true,
+}: {
+  venueName: string;
+  extentX: [number, number];
+  extentZ: [number, number];
+  walls?: boolean;
+}) {
   const [minX, maxX] = extentX;
   const [minZ, maxZ] = extentZ;
   const backZ = minZ - 2;
   const leftX = minX - 2;
   const width = maxX - minX + 4;
   const depth = maxZ - minZ + 4;
+  if (!walls) {
+    return (
+      <group>
+        <TextPlane text={venueName.toUpperCase()} color="#ece9e0" height={2.2} position={[(minX + maxX) / 2, 3.1, backZ + 0.17]} />
+      </group>
+    );
+  }
   return (
     <group>
       {/* back wall */}
       <mesh position={[(minX + maxX) / 2, 2.6, backZ]} receiveShadow>
         <boxGeometry args={[width, 5.2, 0.3]} />
-        <meshStandardMaterial color="#10121a" roughness={0.9} />
+        <meshStandardMaterial color="#121214" roughness={0.9} />
       </mesh>
       <mesh position={[(minX + maxX) / 2, 5.25, backZ + 0.16]}>
         <boxGeometry args={[width, 0.08, 0.04]} />
-        <meshStandardMaterial color="#a2e54b" emissive="#a2e54b" emissiveIntensity={2} toneMapped={false} />
+        <meshStandardMaterial color="#ff5a1f" emissive="#ff5a1f" emissiveIntensity={1.4} toneMapped={false} />
       </mesh>
       {/* left wall */}
       <mesh position={[leftX, 2.6, (minZ + maxZ) / 2]} receiveShadow>
         <boxGeometry args={[0.3, 5.2, depth]} />
-        <meshStandardMaterial color="#0e1017" roughness={0.9} />
+        <meshStandardMaterial color="#101012" roughness={0.9} />
       </mesh>
       <mesh position={[leftX + 0.16, 5.25, (minZ + maxZ) / 2]}>
         <boxGeometry args={[0.04, 0.08, depth]} />
-        <meshStandardMaterial color="#ff6a1a" emissive="#ff6a1a" emissiveIntensity={2} toneMapped={false} />
+        <meshStandardMaterial color="#3a3935" roughness={0.9} />
       </mesh>
-      <TextPlane text={venueName.toUpperCase()} color="#a2e54b" height={2.2} position={[(minX + maxX) / 2, 3.1, backZ + 0.17]} />
+      <TextPlane text={venueName.toUpperCase()} color="#ece9e0" height={2.2} position={[(minX + maxX) / 2, 3.1, backZ + 0.17]} />
     </group>
   );
 }
@@ -973,6 +1088,54 @@ function ArenaShell({ venueName, extentX, extentZ }: { venueName: string; extent
 /* ------------------------------------------------------------------ */
 
 type CameraPreset = { id: string; label: string };
+
+/** A station position while the owner is moving things, in floor-plan pixels. */
+type Spot = { floorX: number; floorY: number; floorW: number; floorH: number; floorRotation: number };
+
+const snap = (px: number, max: number) => Math.min(Math.max(Math.round(px / 20) * 20, 0), max);
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+/** Starts from what is on screen now. Anything outside the plan is brought into the first free space. */
+function startSpots(placed: Placed[]): Record<string, Spot> {
+  const spots: Record<string, Spot> = {};
+  const taken: Spot[] = [];
+  const clash = (a: Spot) =>
+    taken.some((b) => a.floorX < b.floorX + b.floorW && a.floorX + a.floorW > b.floorX && a.floorY < b.floorY + b.floorH && a.floorY + a.floorH > b.floorY);
+  const outside: Array<[string, Spot]> = [];
+  for (const p of placed) {
+    const saved = p.station.isPlacedOnFloor && p.station.floorX !== null && p.station.floorY !== null;
+    const floorW = saved ? p.station.floorW || 110 : Math.round(p.w * UNIT);
+    const floorH = saved ? p.station.floorH || 76 : Math.round(p.d * UNIT);
+    const spot: Spot = {
+      floorX: saved ? (p.station.floorX as number) : Math.round((p.x + WORLD_W / 2) * UNIT - floorW / 2),
+      floorY: saved ? (p.station.floorY as number) : Math.round((p.z + WORLD_D / 2) * UNIT - floorH / 2),
+      floorW,
+      floorH,
+      floorRotation: p.station.floorRotation || 0,
+    };
+    if (saved || (spot.floorX >= 0 && spot.floorY >= 0 && spot.floorX + floorW <= CANVAS_W && spot.floorY + floorH <= CANVAS_H)) {
+      spots[p.station.id] = spot;
+      taken.push(spot);
+    } else {
+      outside.push([p.station.id, spot]);
+    }
+  }
+  for (const [id, spot] of outside) {
+    let found = false;
+    for (let y = 20; !found && y < 4000; y += 20) {
+      for (let x = 20; !found && x + spot.floorW <= CANVAS_W; x += 20) {
+        const next = { ...spot, floorX: x, floorY: y };
+        if (!clash(next)) {
+          spots[id] = next;
+          taken.push(next);
+          found = true;
+        }
+      }
+    }
+    if (!found) spots[id] = spot;
+  }
+  return spots;
+}
 
 /** Frames the overview once the camera controls exist, and again only when the layout size changes. */
 function ControlsReady({ frameKey, onReady }: { frameKey: string; onReady: () => void }) {
@@ -1067,7 +1230,9 @@ export function Arena3D({
   floorPlan,
   venueName,
   onStationClick,
+  onSavePlan,
 }: {
+  onSavePlan?: (payload: Record<string, unknown>) => Promise<boolean>;
   stations: FloorStation[];
   floorPlan: { elements?: FloorElement[] } | null;
   venueName: string;
@@ -1084,10 +1249,48 @@ export function Arena3D({
     [],
   );
 
-  const { placed, autoZones } = useMemo(() => layoutStations(stations), [stations]);
+  // Moving mode: positions are kept here until Save is pressed.
+  const [spots, setSpots] = useState<Record<string, Spot> | null>(null);
+  const [frozen, setFrozen] = useState<{ x: [number, number]; z: [number, number] } | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const grabRef = useRef<{ id: string; dx: number; dz: number } | null>(null);
+  const arranging = spots !== null;
+
+  // The shape of the floor. It stays as it was saved until Save positions is pressed.
+  const savedOutline = useMemo(() => cleanOutline((floorPlan as { outline?: unknown } | null)?.outline), [floorPlan]);
+  const savedKey = JSON.stringify(savedOutline);
+  const [outline, setOutline] = useState<Pt[] | null>(savedOutline);
+  useEffect(() => {
+    setOutline(savedOutline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey]);
+  const [draft, setDraft] = useState<Pt[] | null>(null);
+  const [pickedCorner, setPickedCorner] = useState<number | null>(null);
+  const cornerGrab = useRef<number | null>(null);
+
+  // The billing counter is stored in the floor plan as a "desk" element.
+  const deskEl = elements0(floorPlan);
+  const savedCounter = useMemo<Counter | null>(() => (deskEl ? { x: deskEl.x, y: deskEl.y, w: deskEl.w, h: deskEl.h } : null), [deskEl]);
+  const counterKey = JSON.stringify(savedCounter);
+  const [counter, setCounter] = useState<Counter | null>(savedCounter);
+  useEffect(() => {
+    setCounter(savedCounter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counterKey]);
+  const [counterDraft, setCounterDraft] = useState<Counter | null>(null);
+  const [counterPicked, setCounterPicked] = useState(false);
+  const counterGrab = useRef<{ dx: number; dz: number } | null>(null);
+  const shownOutline = arranging ? draft : outline;
+  const shownCounter = arranging ? counterDraft : counter;
+  const shown = useMemo(
+    () => (spots ? stations.map((st) => (spots[st.id] ? { ...st, isPlacedOnFloor: true, ...spots[st.id] } : st)) : stations),
+    [stations, spots],
+  );
+  const { placed, autoZones } = useMemo(() => layoutStations(shown), [shown]);
   const elements = floorPlan?.elements || [];
   const drawnZones: Zone[] = elements
-    .filter((e) => e.type === "zone" || e.type === "room")
+    .filter((e) => e.type === "zone" || (e.type === "room" && !shownOutline))
     .map((e) => ({
       id: e.id,
       label: e.label,
@@ -1099,7 +1302,7 @@ export function Arena3D({
     }));
 
   // Scene bounds for walls and camera framing.
-  const extent = useMemo(() => {
+  const measured = useMemo(() => {
     const xs: number[] = [];
     const zs: number[] = [];
     for (const p of placed) {
@@ -1110,13 +1313,23 @@ export function Arena3D({
       xs.push(zn.x - zn.w / 2, zn.x + zn.w / 2);
       zs.push(zn.z - zn.d / 2, zn.z + zn.d / 2);
     }
+    if (shownCounter) {
+      xs.push(toWorldX(shownCounter.x), toWorldX(shownCounter.x + shownCounter.w));
+      zs.push(toWorldZ(shownCounter.y - 40), toWorldZ(shownCounter.y + shownCounter.h));
+    }
+    for (const pt of shownOutline || []) {
+      xs.push(toWorldX(pt.x));
+      zs.push(toWorldZ(pt.y));
+    }
     if (!xs.length) return { x: [-10, 10] as [number, number], z: [-6, 6] as [number, number] };
     return {
       x: [Math.min(...xs), Math.max(...xs)] as [number, number],
       z: [Math.min(...zs), Math.max(...zs)] as [number, number],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placed, autoZones, elements.length]);
+  }, [placed, autoZones, elements.length, shownOutline, shownCounter]);
+  // The walls and camera stay still while a station is being dragged.
+  const extent = (arranging && frozen) || measured;
 
   const center = {
     x: (extent.x[0] + extent.x[1]) / 2,
@@ -1153,19 +1366,56 @@ export function Arena3D({
     if (id === "overview") {
       const d = span * pull;
       if (aspect < 1) {
-        // Portrait phones: turn the floor so its long side runs down the screen, and look down steeply.
-        // 0.344 = tan(half of the 38 degree vertical field of view).
-        const wide = extent.x[1] - extent.x[0];
-        const deep = extent.z[1] - extent.z[0];
-        const dist = Math.max(deep / 2 / (0.344 * aspect), ((wide * 0.9) / 2 / 0.344) * 1.12) * 1.04;
-        // Aim a little past the middle so the near end clears the buttons at the bottom.
-        const tx = center.x + wide * 0.06;
-        void c.setLookAt(tx + dist * 0.42, dist * 0.91, center.z, tx, 0, center.z, smooth);
+        // Portrait phones: try the floor both ways round and keep whichever fills the screen better.
+        // The corners are projected for real, so any floor plan fits, clear of the strip and buttons.
+        const probe = new THREE.PerspectiveCamera(38, aspect, 0.5, 600);
+        const corner = new THREE.Vector3();
+        const fits = (dir: THREE.Vector3, dist: number) => {
+          probe.position.set(center.x, 0, center.z).addScaledVector(dir, dist);
+          probe.lookAt(center.x, 0, center.z);
+          probe.updateMatrixWorld();
+          return extent.x.every((x) =>
+            extent.z.every((z) =>
+              [0, 2].every((y) => {
+                corner.set(x, y, z).project(probe);
+                return Math.abs(corner.x) <= 0.94 && Math.abs(corner.y) <= 0.74;
+              }),
+            ),
+          );
+        };
+        const options = [new THREE.Vector3(0.42, 0.91, 0), new THREE.Vector3(0, 0.91, 0.42)].map((raw) => {
+          const dir = raw.normalize();
+          let low = 4;
+          let high = 400;
+          for (let i = 0; i < 24; i++) {
+            const mid = (low + high) / 2;
+            if (fits(dir, mid)) high = mid;
+            else low = mid;
+          }
+          return { dir, dist: high };
+        });
+        const best = options[0].dist <= options[1].dist ? options[0] : options[1];
+        const at = new THREE.Vector3(center.x, 0, center.z).addScaledVector(best.dir, best.dist);
+        void c.setLookAt(at.x, at.y, at.z, center.x, 0, center.z, smooth);
         return;
       }
-      // A full-width screen still needs some distance, or the end rooms fall off the sides.
-      const far = Math.max(d, span * 1.45);
-      void c.setLookAt(center.x + far * 0.08, far * 0.5, center.z + far * 0.6, center.x, 0, center.z + span * 0.04, smooth);
+      // Fit the floor to the screen: 0.344 = tan(half of the 38 degree vertical field of view).
+      const wide = extent.x[1] - extent.x[0] + 3;
+      const deep = extent.z[1] - extent.z[0] + 3;
+      const dist = Math.max(wide / (0.688 * aspect), (deep * 0.8) / 0.688, d * 0.4) * 1.24;
+      const tx = center.x + wide * 0.025; // leaves room for the time-up list on the right
+      void c.setLookAt(tx + dist * 0.07, dist * 0.66, center.z - deep * 0.09 + dist * 0.75, tx, 0, center.z - deep * 0.09, smooth);
+      return;
+    }
+    if (id === "arrange") {
+      // Straight down. On a tall screen the floor is turned a quarter, so the stations are bigger.
+      const wide = extent.x[1] - extent.x[0];
+      const deep = extent.z[1] - extent.z[0];
+      const tan = Math.tan((19 * Math.PI) / 180);
+      const need = (across: number, up: number) => Math.max((across * 1.08) / (2 * tan * aspect), (up * 1.3) / (2 * tan));
+      const turned = need(deep, wide) < need(wide, deep);
+      const h = turned ? need(deep, wide) : need(wide, deep);
+      void c.setLookAt(center.x + (turned ? 0.01 : 0), h, center.z + (turned ? 0 : 0.01), center.x, 0, center.z, smooth);
       return;
     }
     if (id === "top") {
@@ -1185,7 +1435,222 @@ export function Arena3D({
   useEffect(() => {
     goToRef.current = goTo;
   });
-  const frameKey = `${span.toFixed(1)}|${center.x.toFixed(1)}|${center.z.toFixed(1)}`;
+  const frameKey = arranging ? "arranging" : `${span.toFixed(1)}|${center.x.toFixed(1)}|${center.z.toFixed(1)}`;
+
+  const startArranging = () => {
+    const start = startSpots(placed);
+    const xs: number[] = [...measured.x, toWorldX(0), toWorldX(CANVAS_W)];
+    const zs: number[] = [...measured.z, toWorldZ(0), toWorldZ(CANVAS_H)];
+    setFrozen({ x: [Math.min(...xs), Math.max(...xs)], z: [Math.min(...zs), Math.max(...zs)] });
+    setDraft(outline ? outline.map((pt) => ({ ...pt })) : null);
+    setCounterDraft(counter ? { ...counter } : null);
+    setCounterPicked(false);
+    setPickedCorner(null);
+    setPickedId(null);
+    setSpots(start);
+  };
+
+  const stopArranging = () => {
+    grabRef.current = null;
+    cornerGrab.current = null;
+    counterGrab.current = null;
+    setCounterDraft(null);
+    setCounterPicked(false);
+    setPickedId(null);
+    setDraft(null);
+    setPickedCorner(null);
+    setSpots(null);
+  };
+
+  // A plain rectangle round the stations (or round the drawn room, if there is one) to start shaping from.
+  const makeRectangle = () => {
+    const room = elements.find((e) => e.type === "room");
+    const toPx = (w: number, half: number) => (w + half) * UNIT;
+    let x0: number;
+    let y0: number;
+    let x1: number;
+    let y1: number;
+    if (room) {
+      x0 = room.x;
+      y0 = room.y;
+      x1 = room.x + room.w;
+      y1 = room.y + room.h;
+    } else {
+      x0 = toPx(measured.x[0] - 1.5, WORLD_W / 2);
+      y0 = toPx(measured.z[0] - 1.5, WORLD_D / 2);
+      x1 = toPx(measured.x[1] + 1.5, WORLD_W / 2);
+      y1 = toPx(measured.z[1] + 1.5, WORLD_D / 2);
+    }
+    const g = (v: number) => Math.max(0, Math.round(v / GRID) * GRID);
+    setDraft([
+      { x: g(x0), y: g(y0) },
+      { x: g(x1), y: g(y0) },
+      { x: g(x1), y: g(y1) },
+      { x: g(x0), y: g(y1) },
+    ]);
+    setPickedCorner(null);
+  };
+
+  const drag = {
+    down: (e: ThreeEvent<PointerEvent>, id: string) => {
+      e.stopPropagation();
+      const spot = spots?.[id];
+      const at = e.ray.intersectPlane(GROUND, new THREE.Vector3());
+      if (!spot || !at) return;
+      (e.target as unknown as Element).setPointerCapture(e.pointerId);
+      grabRef.current = { id, dx: at.x - toWorldX(spot.floorX), dz: at.z - toWorldZ(spot.floorY) };
+      setPickedId(id);
+      setCounterPicked(false);
+    },
+    move: (e: ThreeEvent<PointerEvent>) => {
+      const grab = grabRef.current;
+      if (!grab) return;
+      e.stopPropagation();
+      const at = e.ray.intersectPlane(GROUND, new THREE.Vector3());
+      if (!at) return;
+      const floorX = snap((at.x - grab.dx + WORLD_W / 2) * UNIT, 1900);
+      const floorY = snap((at.z - grab.dz + WORLD_D / 2) * UNIT, 1900);
+      setSpots((old) =>
+        old && (old[grab.id].floorX !== floorX || old[grab.id].floorY !== floorY)
+          ? { ...old, [grab.id]: { ...old[grab.id], floorX, floorY } }
+          : old,
+      );
+    },
+    up: (e: ThreeEvent<PointerEvent>) => {
+      if (!grabRef.current) return;
+      (e.target as unknown as Element).releasePointerCapture(e.pointerId);
+      grabRef.current = null;
+    },
+  };
+
+  const cornerDrag = {
+    down: (e: ThreeEvent<PointerEvent>, i: number) => {
+      e.stopPropagation();
+      (e.target as unknown as Element).setPointerCapture(e.pointerId);
+      cornerGrab.current = i;
+      setPickedCorner(i);
+    },
+    move: (e: ThreeEvent<PointerEvent>) => {
+      const i = cornerGrab.current;
+      if (i === null) return;
+      e.stopPropagation();
+      const at = e.ray.intersectPlane(GROUND, new THREE.Vector3());
+      if (!at) return;
+      const x = snap((at.x + WORLD_W / 2) * UNIT, 1900);
+      const y = snap((at.z + WORLD_D / 2) * UNIT, 1900);
+      setDraft((old) => (old && old[i] && (old[i].x !== x || old[i].y !== y) ? old.map((pt, k) => (k === i ? { x, y } : pt)) : old));
+    },
+    up: (e: ThreeEvent<PointerEvent>) => {
+      if (cornerGrab.current === null) return;
+      (e.target as unknown as Element).releasePointerCapture(e.pointerId);
+      cornerGrab.current = null;
+    },
+  };
+
+  const addCornerAfter = (i: number) => {
+    setDraft((old) => {
+      if (!old || old.length >= 40) return old;
+      const a = old[i];
+      const b = old[(i + 1) % old.length];
+      const mid = { x: Math.round((a.x + b.x) / 2 / GRID) * GRID, y: Math.round((a.y + b.y) / 2 / GRID) * GRID };
+      return [...old.slice(0, i + 1), mid, ...old.slice(i + 1)];
+    });
+    setPickedCorner(i + 1);
+  };
+
+  const removeCorner = () => {
+    if (pickedCorner === null) return;
+    setDraft((old) => (old && old.length > 3 ? old.filter((_, k) => k !== pickedCorner) : old));
+    setPickedCorner(null);
+  };
+
+  const counterDrag: PointerFns = {
+    down: (e) => {
+      e.stopPropagation();
+      if (!counterDraft) return;
+      const at = e.ray.intersectPlane(GROUND, new THREE.Vector3());
+      if (!at) return;
+      (e.target as unknown as Element).setPointerCapture(e.pointerId);
+      counterGrab.current = { dx: at.x - toWorldX(counterDraft.x), dz: at.z - toWorldZ(counterDraft.y) };
+      setCounterPicked(true);
+      setPickedId(null);
+    },
+    move: (e) => {
+      const grab = counterGrab.current;
+      if (!grab) return;
+      e.stopPropagation();
+      const at = e.ray.intersectPlane(GROUND, new THREE.Vector3());
+      if (!at) return;
+      const x = snap((at.x - grab.dx + WORLD_W / 2) * UNIT, 1900);
+      const y = snap((at.z - grab.dz + WORLD_D / 2) * UNIT, 1900);
+      setCounterDraft((old) => (old && (old.x !== x || old.y !== y) ? { ...old, x, y } : old));
+    },
+    up: (e) => {
+      if (!counterGrab.current) return;
+      (e.target as unknown as Element).releasePointerCapture(e.pointerId);
+      counterGrab.current = null;
+    },
+  };
+
+  // A new counter starts inside the floor, in the middle of the bottom edge, so it is always in view.
+  const addCounter = () => {
+    const w = 140;
+    const h = 60;
+    const pts = draft && draft.length >= 3 ? draft : null;
+    const minX = pts ? Math.min(...pts.map((q) => q.x)) : 0;
+    const maxX = pts ? Math.max(...pts.map((q) => q.x)) : CANVAS_W;
+    const maxY = pts ? Math.max(...pts.map((q) => q.y)) : CANVAS_H;
+    const cx = Math.round((((minX + maxX) / 2) - w / 2) / GRID) * GRID;
+    const cy = Math.round((maxY - h - 40) / GRID) * GRID;
+    setCounterDraft({ x: Math.max(0, cx), y: Math.max(0, cy), w, h });
+    setCounterPicked(true);
+  };
+
+  const turnPicked = () => {
+    if (counterPicked && counterDraft) {
+      // Turn the counter a quarter, around its own middle.
+      setCounterDraft((c) => {
+        if (!c) return c;
+        const mx = c.x + c.w / 2;
+        const my = c.y + c.h / 2;
+        const clampTo = (v: number) => Math.max(0, Math.round(v / GRID) * GRID);
+        return { x: clampTo(mx - c.h / 2), y: clampTo(my - c.w / 2), w: c.h, h: c.w };
+      });
+      return;
+    }
+    turnStation();
+  };
+
+  const turnStation = () =>
+    setSpots((old) =>
+      old && pickedId ? { ...old, [pickedId]: { ...old[pickedId], floorRotation: (old[pickedId].floorRotation + 90) % 360 } } : old,
+    );
+
+  const savePositions = async () => {
+    if (!spots || !onSavePlan) return;
+    setSaving(true);
+    const ok = await onSavePlan({
+      floorPlan: {
+        width: CANVAS_W,
+        height: CANVAS_H,
+        gridSize: 20,
+        elements: [
+          ...elements.filter((e) => e.type !== "desk"),
+          ...(counterDraft
+            ? [{ id: deskEl?.id || "billing-counter", type: "desk", ...counterDraft, label: deskEl?.label || "Billing", color: "#22d3ee" }]
+            : []),
+        ],
+        outline: draft,
+      },
+      stationPlacements: Object.entries(spots).map(([stationId, spot]) => ({ stationId, ...spot, isPlacedOnFloor: true })),
+    });
+    setSaving(false);
+    if (ok) {
+      setOutline(draft);
+      setCounter(counterDraft);
+      stopArranging();
+    }
+  };
 
   const counts = {
     free: stations.filter((s) => s.status === "ready").length,
@@ -1200,19 +1665,19 @@ export function Arena3D({
     .sort((a, b) => b.over - a.over);
 
   return (
-    <div className="pl-arena" ref={wrapRef}>
+    <div className="pl-arena" ref={wrapRef} data-arrange={arranging ? "" : undefined}>
       <Canvas
         shadows="percentage"
-        dpr={[1, 1.75]}
+        dpr={[1, 1.5]}
         frameloop="demand"
         camera={{ position: [0, 26, 30], fov: 38, near: 0.5, far: 300 }}
         gl={{ antialias: true, powerPreference: "high-performance" }}
         onPointerMissed={() => (document.body.style.cursor = "")}
       >
-        <color attach="background" args={["#07080d"]} />
-        <fog attach="fog" args={["#07080d", span * 1.4, span * 3.2]} />
+        <color attach="background" args={["#0a0a0b"]} />
+        <fog attach="fog" args={["#0a0a0b", span * 4, span * 8]} />
 
-        <hemisphereLight args={["#c7d2fe", "#0b0c12", 0.55]} />
+        <hemisphereLight args={["#f6efe2", "#0b0b0b", 0.7]} />
         <ambientLight intensity={0.25} />
         <directionalLight
           position={[center.x + 14, 26, center.z + 12]}
@@ -1224,37 +1689,39 @@ export function Arena3D({
           shadow-camera-top={span}
           shadow-camera-bottom={-span}
         />
-        <pointLight position={[center.x - span * 0.3, 6, center.z - 4]} color="#a855f7" intensity={30} distance={span} />
-        <pointLight position={[center.x + span * 0.3, 6, center.z + 4]} color="#ff6a1a" intensity={22} distance={span} />
+        <pointLight position={[center.x - span * 0.3, 6, center.z - 4]} color="#ffd9b0" intensity={26} distance={span} />
+        <pointLight position={[center.x + span * 0.3, 6, center.z + 4]} color="#fff4e2" intensity={18} distance={span} />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[center.x, -0.01, center.z]} receiveShadow>
           <planeGeometry args={[span * 4, span * 4]} />
-          <meshStandardMaterial color="#0a0b11" roughness={0.95} />
+          <meshStandardMaterial color="#0e0e0f" roughness={0.8} />
         </mesh>
         <Grid
           position={[center.x, 0.002, center.z]}
           args={[span * 3, span * 3]}
           cellSize={1}
           cellThickness={0.5}
-          cellColor="#161927"
+          cellColor="#17171a"
           sectionSize={5}
           sectionThickness={1}
-          sectionColor="#23273a"
+          sectionColor="#222226"
           fadeDistance={span * 2.2}
           fadeStrength={1.5}
           infiniteGrid={false}
         />
 
-        <ArenaShell venueName={venueName} extentX={extent.x} extentZ={extent.z} />
+        <ArenaShell venueName={venueName} extentX={extent.x} extentZ={extent.z} walls={!shownOutline} />
+        {shownOutline && <FloorShape points={shownOutline} />}
+        {arranging && draft && (
+          <ShapeHandles points={draft} picked={pickedCorner} down={cornerDrag.down} move={cornerDrag.move} up={cornerDrag.up} addAfter={addCornerAfter} />
+        )}
 
         {[...drawnZones, ...autoZones].map((zn) => (
           <ZoneMarker key={zn.id} zone={zn} />
         ))}
-        {elements
-          .filter((e) => e.type === "desk")
-          .map((e) => (
-            <ReceptionDesk key={e.id} el={e} />
-          ))}
+        {shownCounter && (
+          <BillingCounter c={shownCounter} label={deskEl?.label || "Billing"} drag={arranging ? counterDrag : undefined} picked={arranging && counterPicked} />
+        )}
         {elements
           .filter((e) => e.type === "wall")
           .map((e) => (
@@ -1269,16 +1736,20 @@ export function Arena3D({
             hovered={hoveredId === item.station.id}
             onHover={setHoveredId}
             onClick={onStationClick}
+            drag={arranging ? drag : undefined}
+            picked={pickedId === item.station.id}
           />
         ))}
+        <Pulse active={!reducedMotion && !arranging && shown.some((st) => st.status === "occupied")} sceneKey={placed} />
         <LabelSync anchors={anchors} refs={labelRefs} />
-        <ControlsReady frameKey={frameKey} onReady={() => goToRef.current("overview", true)} />
+        <ControlsReady frameKey={frameKey} onReady={() => goToRef.current(arranging ? "arrange" : "overview", true)} />
 
         <CameraControls
           ref={controls}
           makeDefault
+          enabled={!arranging}
           minDistance={6}
-          maxDistance={span * 2.4}
+          maxDistance={span * 6}
           maxPolarAngle={Math.PI / 2.25}
           smoothTime={0.55}
         />
@@ -1321,7 +1792,7 @@ export function Arena3D({
         <span><i style={{ background: COLORS.soon }} />Ending soon</span>
       </div>
 
-      {overdue.length > 0 && (
+      {!arranging && overdue.length > 0 && (
         <div className="pl-arena-overdue" role="region" aria-label="Stations over time">
           <strong>Time up {overdue.length}</strong>
           {overdue.map(({ st, over }) => (
@@ -1332,8 +1803,57 @@ export function Arena3D({
         </div>
       )}
 
+      {arranging ? (
+        <>
+          <p className="pl-arena-tip">
+            {draft ? "Drag the orange dots to shape the floor. Tap a blue dot to add a corner." : "Drag a station or the billing counter to where it is in your shop."}
+          </p>
+          <div className="pl-arena-cams is-arrange is-shape" role="toolbar" aria-label="Floor shape">
+            {draft ? (
+              <>
+                <button type="button" onClick={removeCorner} disabled={pickedCorner === null || draft.length <= 3 || saving}>
+                  Remove corner
+                </button>
+                <button type="button" onClick={makeRectangle} disabled={saving}>
+                  Reset shape
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={makeRectangle} disabled={saving}>
+                Shape the floor
+              </button>
+            )}
+            {counterDraft ? (
+              <button type="button" onClick={() => setCounterDraft(null)} disabled={saving}>
+                Remove counter
+              </button>
+            ) : (
+              <button type="button" onClick={addCounter} disabled={saving}>
+                Add billing counter
+              </button>
+            )}
+          </div>
+          <div className="pl-arena-cams is-arrange" role="toolbar" aria-label="Move stations">
+            <button type="button" onClick={turnPicked} disabled={(!pickedId && !(counterPicked && counterDraft)) || saving}>
+              Turn
+            </button>
+            <button type="button" onClick={stopArranging} disabled={saving}>
+              Cancel
+            </button>
+            <button type="button" className="is-move" onClick={savePositions} disabled={saving}>
+              {saving ? "Saving..." : "Save positions"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
       {/* Overlay: camera presets */}
       <div className="pl-arena-cams" role="toolbar" aria-label="Camera views">
+        {onSavePlan && (
+          <button type="button" className="is-move" onClick={startArranging}>
+            Move stations
+          </button>
+        )}
         {presets.map((p) => (
           <button
             key={p.id}
@@ -1345,6 +1865,8 @@ export function Arena3D({
           </button>
         ))}
       </div>
+        </>
+      )}
 
       <div className="pl-arena-hint">Drag to orbit · scroll to zoom · click a station to manage it</div>
     </div>

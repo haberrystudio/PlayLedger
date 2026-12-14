@@ -10,6 +10,7 @@ export async function startSession(
     stationId: string;
     customerName: string;
     customerPhone?: string;
+    groupName?: string;
     durationMinutes?: number;
     sessionMode?: string;
     playerCount?: number;

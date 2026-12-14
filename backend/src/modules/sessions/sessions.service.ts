@@ -11,6 +11,7 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 import { PricingService } from '../pricing/pricing.service';
+import { cleanPlayerPriceTable } from '../pricing/player-price-table';
 import {
   calculateSegmentBillingPaise,
   type RateSegmentInput,
@@ -90,6 +91,7 @@ export class SessionsService {
       customerPhone?: string;
       customerId?: string;
       bookingId?: string;
+      groupName?: string;
       durationMinutes?: number;
       sessionMode?: string;
       playerCount?: number;
@@ -141,17 +143,25 @@ export class SessionsService {
                 Math.min(720, Math.round(Number(input.durationMinutes) || 60)),
               );
 
+        const priceTable = cleanPlayerPriceTable(station.playerPriceTable);
+        const tableRow = priceTable
+          ? priceTable[String(playerCount)] ??
+            // More players than the table lists: use the largest listed row.
+            priceTable[String(Math.max(...Object.keys(priceTable).map(Number)))]
+          : null;
+
         const initialSegment: RateSegmentInput = {
           stationId: station.id,
           stationName: station.name,
           stationType: station.stationType,
           startedAt: now.toISOString(),
-          hourlyRatePaise: rateInfo.hourlyRatePaise,
-          halfHourRatePaise: rateInfo.halfHourRatePaise,
+          // A station with a price table charges the price for this many players, so the bill keeps that rate.
+          hourlyRatePaise: tableRow ? tableRow.hour : rateInfo.hourlyRatePaise,
+          halfHourRatePaise: tableRow ? tableRow.half : rateInfo.halfHourRatePaise,
           extraControllerPaise: rateInfo.extraControllerPaise,
           extraControllers,
           playerCount,
-          perPlayerPricing: rateInfo.perPlayerPricing,
+          perPlayerPricing: tableRow ? false : rateInfo.perPlayerPricing,
         };
 
         try {
@@ -192,6 +202,7 @@ export class SessionsService {
                 bookingId: input.bookingId || null,
                 customerName: input.customerName?.trim() || 'Walk-in Guest',
                 customerPhone: input.customerPhone?.trim() || null,
+                groupName: String(input.groupName ?? '').trim().slice(0, 60) || null,
                 sessionMode,
                 sourceType: input.sourceType || (input.bookingId ? 'booking' : 'walk_in'),
                 playerCount,

@@ -21,7 +21,7 @@ export default async function CenterAdminPurchasePage() {
 
   if (!data) {
     return (
-      <div className="h-dvh w-full bg-[#c7ef8a] flex items-center justify-center p-4 overflow-hidden">
+      <div className="h-dvh w-full bg-[#141416] flex items-center justify-center p-4 overflow-hidden">
         <div className="bg-white rounded-[24px] p-8 max-w-md text-center shadow-[0_18px_50px_rgba(20,50,20,0.12)]">
           <h2 className="text-lg font-bold text-zinc-900 mb-2">
             Membership Service Unavailable
@@ -31,7 +31,7 @@ export default async function CenterAdminPurchasePage() {
           </p>
           <a
             href="/center-admin/purchase"
-            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#a2e54b] hover:bg-[#93da38] text-zinc-900 text-xs font-semibold transition"
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-900 text-xs font-semibold transition"
           >
             Retry
           </a>

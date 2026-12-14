@@ -243,6 +243,7 @@ export class BillingService {
           startedAt: now,
           endedAt: now,
           depositAppliedPaise: sources.reduce((sum, s) => sum + s.depositAppliedPaise, 0),
+          discountPaise: sources.reduce((sum, s) => sum + s.discountPaise, 0),
           paymentStatus: 'awaiting_payment',
           issuedBy: principal.email,
           saleDate: now,

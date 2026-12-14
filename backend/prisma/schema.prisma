@@ -111,6 +111,7 @@ model Venue {
   equipmentIssues          EquipmentIssue[]
   shifts                   Shift[]
   cashMovements            CashMovement[]
+  expenses                 Expense[]
   tournaments              Tournament[]
   offlineSyncLogs          OfflineSyncLog[]
 
@@ -213,6 +214,7 @@ model Station {
   weekendHourlyPaise   Int?             @map("weekend_hourly_paise")
   extraControllerPaise Int              @default(5000) @map("extra_controller_paise")
   perPlayerPricing     Boolean          @default(false) @map("per_player_pricing")
+  playerPriceTable     Json?            @map("player_price_table")
   gamesInstalled       String[]         @default([]) @map("games_installed")
   totalControllers     Int              @default(2) @map("total_controllers")
   workingControllers   Int              @default(2) @map("working_controllers")
@@ -264,6 +266,7 @@ model Session {
   bookingId             String?      @map("booking_id")
   customerName          String       @map("customer_name")
   customerPhone         String?      @map("customer_phone")
+  groupName             String?      @map("group_name") // stations that pay together
   sessionMode           String       @default("countdown") @map("session_mode") // "countdown", "open"
   sourceType            String       @default("walk_in") @map("source_type") // "walk_in", "booking", "queue"
   playerCount           Int          @default(1) @map("player_count")
@@ -549,6 +552,23 @@ model CashMovement {
 
   @@index([shiftId], map: "cash_movements_shift_idx")
   @@map("cash_movements")
+}
+
+model Expense {
+  id          String    @id @default(uuid())
+  venueId     String    @map("venue_id")
+  category    String
+  amountPaise Int       @map("amount_paise")
+  note        String?
+  paidBy      String    @default("cash") @map("paid_by")
+  spentOn     DateTime  @map("spent_on") @db.Date
+  actorEmail  String    @map("actor_email")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  venue       Venue     @relation(fields: [venueId], references: [id], onDelete: Cascade)
+
+  @@index([venueId, spentOn], map: "expenses_venue_day_idx")
+  @@map("expenses")
 }
 
 model Tournament {

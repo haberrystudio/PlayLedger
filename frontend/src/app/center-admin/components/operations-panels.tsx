@@ -24,6 +24,8 @@ import {
   syncOfflineActionsAction,
   updateBookingStatusAction,
 } from "../actions";
+import { Card, Empty, Field, PageHead, Stat } from "./manage-ui";
+import GameArt, { gameColour } from "./game-art";
 
 function rs(paise: number) {
   return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -32,6 +34,12 @@ function rs(paise: number) {
 // ------------------------------------------------------------------
 // 1. BOOKINGS & WALK-IN QUEUE
 // ------------------------------------------------------------------
+// "YYYY-MM-DDTHH:mm" in this computer's own time, as a datetime box expects
+function localInput(hoursAhead: number) {
+  const d = new Date(Date.now() + hoursAhead * 3600 * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
 export function BookingsQueuePanel({
   bookings,
   queue,
@@ -50,8 +58,8 @@ export function BookingsQueuePanel({
     customerName: "",
     customerPhone: "",
     partySize: 2,
-    startTime: new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 16),
-    endTime: new Date(Date.now() + 7200 * 1000).toISOString().slice(0, 16),
+    startTime: localInput(1),
+    endTime: localInput(2),
     depositInr: 100,
   });
   const [qForm, setQForm] = useState({
@@ -71,6 +79,9 @@ export function BookingsQueuePanel({
       try {
         await createBookingAction({
           ...bForm,
+          // the boxes hold local time; send an exact moment so the server's clock zone does not matter
+          startTime: new Date(bForm.startTime).toISOString(),
+          endTime: new Date(bForm.endTime).toISOString(),
           depositPaise: Math.round(Number(bForm.depositInr || 0) * 100),
         });
         setBForm((p) => ({ ...p, customerName: "", customerPhone: "" }));
@@ -96,89 +107,66 @@ export function BookingsQueuePanel({
     });
   };
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Bookings */}
-      <div className="lg:col-span-7 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Station Bookings Calendar</h2>
-        <form onSubmit={handleCreateBooking} className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-          <select
-            value={bForm.stationId}
-            onChange={(e) => setBForm({ ...bForm, stationId: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          >
-            {stations.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.stationType})
-              </option>
-            ))}
-          </select>
-          <input
-            required
-            placeholder="Player Name"
-            value={bForm.customerName}
-            onChange={(e) => setBForm({ ...bForm, customerName: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            placeholder="Phone"
-            value={bForm.customerPhone}
-            onChange={(e) => setBForm({ ...bForm, customerPhone: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="number"
-            min={0}
-            placeholder="Deposit ₹"
-            value={bForm.depositInr}
-            onChange={(e) => setBForm({ ...bForm, depositInr: Number(e.target.value) || 0 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="datetime-local"
-            value={bForm.startTime}
-            onChange={(e) => setBForm({ ...bForm, startTime: e.target.value })}
-            className="col-span-2 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="datetime-local"
-            value={bForm.endTime}
-            onChange={(e) => setBForm({ ...bForm, endTime: e.target.value })}
-            className="col-span-1 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="submit"
-            disabled={isPending || stations.length === 0}
-            className="rounded-lg bg-[#a2e54b] hover:bg-[#93da38] text-zinc-950 font-bold py-2 cursor-pointer"
-          >
-            + Book Slot
-          </button>
-        </form>
+  const types: string[] = Array.from(new Set<string>(stations.map((x) => x.stationType)));
+  const art = (type: string) => (
+    <i className="mg-pic" style={{ ["--game" as string]: gameColour(type || "", types) }}>
+      <GameArt type={type || ""} />
+    </i>
+  );
 
-        <div className="space-y-2 max-h-[380px] overflow-y-auto">
-          {bookings.map((b) => (
-            <div
-              key={b.id}
-              className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-            >
-              <div>
-                <div className="font-bold text-white">
-                  {b.customerName} · <span className="text-orange-400">{b.station?.name}</span>
+  return (
+    <div>
+      <PageHead title="Bookings & queue" hint="Save a time for later, or put a waiting group in line." />
+      <div className="mg-grid">
+        <Card title="Book a time" hint="Press Check in when the player arrives." className="mg-7">
+          <form onSubmit={handleCreateBooking} className="mg-form">
+            <Field label="Station" wide>
+              <select value={bForm.stationId} onChange={(e) => setBForm({ ...bForm, stationId: e.target.value })}>
+                {stations.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name} ({x.stationType})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Player name">
+              <input required value={bForm.customerName} onChange={(e) => setBForm({ ...bForm, customerName: e.target.value })} />
+            </Field>
+            <Field label="Phone">
+              <input value={bForm.customerPhone} onChange={(e) => setBForm({ ...bForm, customerPhone: e.target.value })} />
+            </Field>
+            <Field label="From">
+              <input type="datetime-local" value={bForm.startTime} onChange={(e) => setBForm({ ...bForm, startTime: e.target.value })} />
+            </Field>
+            <Field label="To">
+              <input type="datetime-local" value={bForm.endTime} onChange={(e) => setBForm({ ...bForm, endTime: e.target.value })} />
+            </Field>
+            <Field label="Advance paid ₹">
+              <input type="number" min={0} value={bForm.depositInr} onChange={(e) => setBForm({ ...bForm, depositInr: Number(e.target.value) || 0 })} />
+            </Field>
+            <button type="submit" className="mg-btn is-main" disabled={isPending || stations.length === 0}>
+              Book this time
+            </button>
+          </form>
+
+          <ul className="mg-list">
+            {bookings.map((b) => (
+              <li key={b.id}>
+                {art(b.station?.stationType)}
+                <div className="mg-grow">
+                  <b>
+                    {b.customerName} · {b.station?.name}
+                  </b>
+                  <span>
+                    {new Date(b.startTime).toLocaleString("en-IN")} to {new Date(b.endTime).toLocaleTimeString("en-IN")} · {b.partySize} people · Advance {rs(b.depositPaise)}
+                  </span>
                 </div>
-                <div className="text-[11px] text-zinc-400">
-                  {new Date(b.startTime).toLocaleString("en-IN")} →{" "}
-                  {new Date(b.endTime).toLocaleTimeString("en-IN")} · Party {b.partySize} · Deposit{" "}
-                  <strong className="text-emerald-400">{rs(b.depositPaise)}</strong>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-[10px] uppercase font-bold text-zinc-300">
-                  {b.status}
-                </span>
+                <em className="mg-chip">{b.status}</em>
                 {b.status === "confirmed" && (
-                  <>
+                  <div className="mg-acts">
                     <button
                       type="button"
+                      className="mg-btn is-good"
                       disabled={isPending}
                       onClick={() =>
                         startTransition(async () => {
@@ -191,12 +179,12 @@ export function BookingsQueuePanel({
                           }
                         })
                       }
-                      className="px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-600 text-white font-bold cursor-pointer"
                     >
-                      Check-in → Play
+                      Check in
                     </button>
                     <button
                       type="button"
+                      className="mg-btn"
                       disabled={isPending}
                       onClick={() =>
                         startTransition(async () => {
@@ -204,12 +192,12 @@ export function BookingsQueuePanel({
                           router.refresh();
                         })
                       }
-                      className="px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
                     >
-                      No-show
+                      Did not come
                     </button>
                     <button
                       type="button"
+                      className="mg-btn is-bad"
                       disabled={isPending}
                       onClick={() =>
                         startTransition(async () => {
@@ -217,107 +205,83 @@ export function BookingsQueuePanel({
                           router.refresh();
                         })
                       }
-                      className="px-2 py-1 rounded bg-red-500/20 text-red-400"
                     >
                       Cancel
                     </button>
-                  </>
+                  </div>
                 )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+              </li>
+            ))}
+          </ul>
+          {bookings.length === 0 && <Empty>No bookings yet. Fill in the form above to add one.</Empty>}
+        </Card>
 
-      {/* Walk-in Queue */}
-      <div className="lg:col-span-5 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Walk-in Queue ({queue.length} waiting)</h2>
-        <form onSubmit={handleAddQueue} className="grid grid-cols-2 gap-2 text-xs">
-          <input
-            required
-            placeholder="Group Name"
-            value={qForm.customerName}
-            onChange={(e) => setQForm({ ...qForm, customerName: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="number"
-            min={1}
-            max={12}
-            placeholder="Party Size"
-            value={qForm.partySize}
-            onChange={(e) => setQForm({ ...qForm, partySize: Number(e.target.value) || 1 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            placeholder="Preferred Type (PS5, PC)"
-            value={qForm.preferredType}
-            onChange={(e) => setQForm({ ...qForm, preferredType: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            placeholder="Requested Game (FIFO, FIFA)"
-            value={qForm.preferredGame}
-            onChange={(e) => setQForm({ ...qForm, preferredGame: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="col-span-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 cursor-pointer"
-          >
-            + Add to Walk-in Queue
-          </button>
-        </form>
+        <Card title={`Waiting now: ${queue.length}`} hint="Pick a free station and seat them." className="mg-5">
+          <form onSubmit={handleAddQueue} className="mg-form">
+            <Field label="Group name">
+              <input required value={qForm.customerName} onChange={(e) => setQForm({ ...qForm, customerName: e.target.value })} />
+            </Field>
+            <Field label="How many people">
+              <input type="number" min={1} max={12} value={qForm.partySize} onChange={(e) => setQForm({ ...qForm, partySize: Number(e.target.value) || 1 })} />
+            </Field>
+            <Field label="Wants (PS5, PC...)">
+              <input value={qForm.preferredType} onChange={(e) => setQForm({ ...qForm, preferredType: e.target.value })} />
+            </Field>
+            <Field label="Game title">
+              <input value={qForm.preferredGame} onChange={(e) => setQForm({ ...qForm, preferredGame: e.target.value })} />
+            </Field>
+            <button type="submit" className="mg-btn is-main" disabled={isPending}>
+              Add to queue
+            </button>
+          </form>
 
-        <div className="space-y-2 max-h-[380px] overflow-y-auto">
-          {queue.map((q) => (
-            <div key={q.id} className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2 text-xs">
-              <div className="flex justify-between">
-                <strong className="text-white">{q.customerName} (Party of {q.partySize})</strong>
-                <span className="text-[11px] text-zinc-400">
-                  Arrived {new Date(q.arrivedAt).toLocaleTimeString("en-IN")}
-                </span>
-              </div>
-              <div className="text-[11px] text-zinc-400">
-                Prefers: {q.preferredType || "Any"} {q.preferredGame ? `· Game: ${q.preferredGame}` : ""}
-              </div>
-              <div className="flex gap-2">
-                <select
-                  value={seatTarget[q.id] || readyStations[0]?.id || ""}
-                  onChange={(e) => setSeatTarget({ ...seatTarget, [q.id]: e.target.value })}
-                  className="flex-1 rounded-lg bg-zinc-950 border border-zinc-700 px-2 py-1 text-white"
-                >
-                  {readyStations.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.stationType})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={readyStations.length === 0 || isPending}
-                  onClick={() =>
-                    startTransition(async () => {
-                      try {
-                        await seatQueueEntryAction(q.id, {
-                          stationId: seatTarget[q.id] || readyStations[0]?.id,
-                        });
-                        onNotify("ok", `Seated ${q.customerName}!`);
-                        router.refresh();
-                      } catch (err: any) {
-                        onNotify("err", err?.message || "Could not seat group.");
-                      }
-                    })
-                  }
-                  className="px-3 py-1 rounded bg-[#a2e54b] text-zinc-950 font-bold cursor-pointer disabled:opacity-40"
-                >
-                  Seat Now →
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+          <ul className="mg-list">
+            {queue.map((q) => (
+              <li key={q.id}>
+                {art(q.preferredType)}
+                <div className="mg-grow">
+                  <b>
+                    {q.customerName} · {q.partySize} people
+                  </b>
+                  <span>
+                    Came {new Date(q.arrivedAt).toLocaleTimeString("en-IN")} · Wants {q.preferredType || "anything"}
+                    {q.preferredGame ? ` · ${q.preferredGame}` : ""}
+                  </span>
+                </div>
+                <div className="mg-acts is-full">
+                  <select aria-label="Free station" value={seatTarget[q.id] || readyStations[0]?.id || ""} onChange={(e) => setSeatTarget({ ...seatTarget, [q.id]: e.target.value })}>
+                    {readyStations.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name} ({x.stationType})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="mg-btn is-good"
+                    disabled={readyStations.length === 0 || isPending}
+                    onClick={() =>
+                      startTransition(async () => {
+                        try {
+                          await seatQueueEntryAction(q.id, {
+                            stationId: seatTarget[q.id] || readyStations[0]?.id,
+                          });
+                          onNotify("ok", `Seated ${q.customerName}!`);
+                          router.refresh();
+                        } catch (err: any) {
+                          onNotify("err", err?.message || "Could not seat group.");
+                        }
+                      })
+                    }
+                  >
+                    Seat now
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {queue.length === 0 && <Empty>Nobody is waiting.</Empty>}
+        </Card>
       </div>
     </div>
   );
@@ -377,87 +341,40 @@ export function RatesPoliciesPanel({
   const sample65Paise = computeSample65();
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-7 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Center Billing, Peak, Weekend &amp; Pause Policies</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-          <div>
-            <label className="block text-zinc-400 mb-1">Billing Rule</label>
-            <select
-              value={policy.billingRule}
-              onChange={(e) => setPolicy({ ...policy, billingRule: e.target.value })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            >
-              <option value="slab_30m">30-Min / Hourly Slab</option>
-              <option value="slab_15m">15-Min Blocks</option>
-              <option value="pro_rata">Exact Pro-Rata</option>
+    <div className="mg-grid">
+      <Card title="How you charge" hint="These apply to every station." className="mg-7">
+        <div className="mg-form">
+          <Field label="Charge by">
+            <select value={policy.billingRule} onChange={(e) => setPolicy({ ...policy, billingRule: e.target.value })}>
+              <option value="slab_30m">30 minutes / 1 hour</option>
+              <option value="slab_15m">15-minute blocks</option>
+              <option value="pro_rata">Exact minutes</option>
             </select>
-          </div>
-          <div>
-            <label className="block text-zinc-400 mb-1">Grace Period (mins)</label>
-            <input
-              type="number"
-              min={0}
-              max={20}
-              value={policy.graceMinutes}
-              onChange={(e) => setPolicy({ ...policy, graceMinutes: Number(e.target.value) || 0 })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-zinc-400 mb-1">Pause Billing Policy</label>
-            <select
-              value={policy.pauseBillingMode}
-              onChange={(e) => setPolicy({ ...policy, pauseBillingMode: e.target.value })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            >
-              <option value="exclude">Exclude All Paused Time</option>
-              <option value="charge_after_15m">Charge After 15m Pause</option>
-              <option value="include">Include Paused Time</option>
+          </Field>
+          <Field label="When paused">
+            <select value={policy.pauseBillingMode} onChange={(e) => setPolicy({ ...policy, pauseBillingMode: e.target.value })}>
+              <option value="exclude">Do not charge</option>
+              <option value="charge_after_15m">Charge after 15 minutes</option>
+              <option value="include">Charge as playing</option>
             </select>
-          </div>
-          <div>
-            <label className="block text-zinc-400 mb-1">Peak Multiplier (%)</label>
-            <input
-              type="number"
-              min={100}
-              max={250}
-              value={policy.peakMultiplierPct}
-              onChange={(e) =>
-                setPolicy({ ...policy, peakMultiplierPct: Number(e.target.value) || 100 })
-              }
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-zinc-400 mb-1">Weekend Multiplier (%)</label>
-            <input
-              type="number"
-              min={100}
-              max={250}
-              value={policy.weekendMultiplierPct}
-              onChange={(e) =>
-                setPolicy({ ...policy, weekendMultiplierPct: Number(e.target.value) || 100 })
-              }
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-          </div>
-          <div>
-            <label className="block text-zinc-400 mb-1">Manager Override PIN</label>
-            <input
-              type="password"
-              placeholder="Set 4+ digit PIN"
-              value={policy.managerPin}
-              onChange={(e) => setPolicy({ ...policy, managerPin: e.target.value })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={() =>
+          </Field>
+          <Field label="Free extra minutes">
+            <input type="number" min={0} max={20} value={policy.graceMinutes} onChange={(e) => setPolicy({ ...policy, graceMinutes: Number(e.target.value) || 0 })} />
+          </Field>
+          <Field label="Busy hours price %">
+            <input type="number" min={100} max={250} value={policy.peakMultiplierPct} onChange={(e) => setPolicy({ ...policy, peakMultiplierPct: Number(e.target.value) || 100 })} />
+          </Field>
+          <Field label="Weekend price %">
+            <input type="number" min={100} max={250} value={policy.weekendMultiplierPct} onChange={(e) => setPolicy({ ...policy, weekendMultiplierPct: Number(e.target.value) || 100 })} />
+          </Field>
+          <Field label="Manager PIN">
+            <input type="password" placeholder="4 or more digits" value={policy.managerPin} onChange={(e) => setPolicy({ ...policy, managerPin: e.target.value })} />
+          </Field>
+          <button
+            type="button"
+            className="mg-btn is-main"
+            disabled={isPending}
+            onClick={() =>
             startTransition(async () => {
               try {
                 await saveRateConfigAction({
@@ -473,58 +390,39 @@ export function RatesPoliciesPanel({
               }
             })
           }
-          className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold cursor-pointer"
-        >
-          Save Center Policies
-        </button>
+          >
+            Save charging rules
+          </button>
+        </div>
+      </Card>
 
-        {/* Station Type Default Rates */}
-        <div className="pt-4 border-t border-zinc-800 space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-            Station Type Rates
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs items-end">
-            <div>
-              <label className="block text-zinc-400 mb-1">Type</label>
-              <input
-                value={ruleForm.stationType}
-                onChange={(e) => setRuleForm({ ...ruleForm, stationType: e.target.value })}
-                className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-zinc-400 mb-1">30-min ₹</label>
-              <input
-                type="number"
-                value={ruleForm.halfHourInr}
-                onChange={(e) => setRuleForm({ ...ruleForm, halfHourInr: Number(e.target.value) || 0 })}
-                className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-zinc-400 mb-1">1-Hour ₹</label>
-              <input
-                type="number"
-                value={ruleForm.hourlyInr}
-                onChange={(e) => setRuleForm({ ...ruleForm, hourlyInr: Number(e.target.value) || 0 })}
-                className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-zinc-400 mb-1">Extra Pad ₹</label>
-              <input
-                type="number"
-                value={ruleForm.extraControllerInr}
-                onChange={(e) =>
-                  setRuleForm({ ...ruleForm, extraControllerInr: Number(e.target.value) || 0 })
-                }
-                className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-              />
-            </div>
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={() =>
+      <section className="mg-card mg-5 mg-example">
+        <p>1 hour 5 minutes of {ruleForm.stationType} costs</p>
+        <b>{rs(sample65Paise)}</b>
+        <span>
+          ₹{ruleForm.halfHourInr} for 30 min · ₹{ruleForm.hourlyInr} for 1 hour · {policy.graceMinutes} free minutes
+        </span>
+      </section>
+
+      <Card title="Price by game" hint="One price for every station of the same game." className="mg-12">
+        <div className="mg-form is-row">
+          <Field label="Game">
+            <input value={ruleForm.stationType} onChange={(e) => setRuleForm({ ...ruleForm, stationType: e.target.value })} />
+          </Field>
+          <Field label="30 min ₹">
+            <input type="number" value={ruleForm.halfHourInr} onChange={(e) => setRuleForm({ ...ruleForm, halfHourInr: Number(e.target.value) || 0 })} />
+          </Field>
+          <Field label="1 hour ₹">
+            <input type="number" value={ruleForm.hourlyInr} onChange={(e) => setRuleForm({ ...ruleForm, hourlyInr: Number(e.target.value) || 0 })} />
+          </Field>
+          <Field label="Extra controller ₹">
+            <input type="number" value={ruleForm.extraControllerInr} onChange={(e) => setRuleForm({ ...ruleForm, extraControllerInr: Number(e.target.value) || 0 })} />
+          </Field>
+          <button
+            type="button"
+            className="mg-btn is-main"
+            disabled={isPending}
+            onClick={() =>
                 startTransition(async () => {
                   try {
                     await saveRateConfigAction({
@@ -543,55 +441,20 @@ export function RatesPoliciesPanel({
                   }
                 })
               }
-              className="rounded-lg bg-[#a2e54b] text-zinc-950 font-bold py-2 cursor-pointer"
-            >
-              Save Type Rate
-            </button>
-          </div>
-          {rateRules.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {rateRules.map((r) => (
-                <span key={r.id} className="px-3 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-[11px] text-zinc-300">
-                  <strong className="text-white">{r.stationType}</strong>: {rs(r.halfHourRatePaise)}/30m ·{" "}
-                  {rs(r.hourlyRatePaise)}/hr
-                </span>
-              ))}
-            </div>
-          )}
+          >
+            Save price
+          </button>
         </div>
-      </div>
-
-      {/* Live 65-Minute Rate Preview Card */}
-      <div className="lg:col-span-5 rounded-2xl bg-[#16171d] border border-orange-500/30 p-5 flex flex-col justify-between gap-4">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-wider text-orange-400">
-            Live Rate Simulator
-          </span>
-          <h3 className="text-lg font-bold text-white mt-1">Sample 65-Minute Session Preview</h3>
-          <p className="text-xs text-zinc-400 mt-1">
-            Tests how your current {policy.billingRule} rule and {policy.graceMinutes}-minute grace period price a 1 hr 05 min session.
-          </p>
-
-          <div className="mt-5 rounded-xl bg-zinc-900 border border-zinc-800 p-4 space-y-2 text-xs">
-            <div className="flex justify-between text-zinc-400">
-              <span>Station Type / Rates</span>
-              <span className="text-white font-semibold">
-                {ruleForm.stationType} (₹{ruleForm.halfHourInr}/30m · ₹{ruleForm.hourlyInr}/hr)
+        {rateRules.length > 0 && (
+          <div className="mg-tags">
+            {rateRules.map((r) => (
+              <span key={r.id}>
+                <b>{r.stationType}</b> {rs(r.halfHourRatePaise)} / 30 min · {rs(r.hourlyRatePaise)} / hour
               </span>
-            </div>
-            <div className="flex justify-between text-zinc-400">
-              <span>Grace Period</span>
-              <span className="text-zinc-200">{policy.graceMinutes} minutes</span>
-            </div>
-            <div className="border-t border-zinc-800 pt-2 flex justify-between items-baseline">
-              <span className="font-bold text-white">Estimated 65-Min Charge</span>
-              <span className="text-2xl font-extrabold text-[#a2e54b] tabular-nums">
-                {rs(sample65Paise)}
-              </span>
-            </div>
+            ))}
           </div>
-        </div>
-      </div>
+        )}
+      </Card>
     </div>
   );
 }
@@ -620,143 +483,146 @@ export function PlayersPassesPanel({
     validDays: 60,
   });
 
-  return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-6 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Player Profiles &amp; Loyalty ({customers.length})</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            startTransition(async () => {
-              try {
-                await createCustomerProfileAction(cForm);
-                setCForm({ name: "", phone: "", email: "", favoriteStation: "PS5" });
-                onNotify("ok", "Player profile added.");
-                router.refresh();
-              } catch (err: any) {
-                onNotify("err", err?.message || "Failed to add player.");
-              }
-            });
-          }}
-          className="grid grid-cols-2 gap-2 text-xs"
-        >
-          <input
-            required
-            placeholder="Player Name"
-            value={cForm.name}
-            onChange={(e) => setCForm({ ...cForm, name: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            placeholder="Phone"
-            value={cForm.phone}
-            onChange={(e) => setCForm({ ...cForm, phone: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            placeholder="Favorite Station (PS5, Pool)"
-            value={cForm.favoriteStation}
-            onChange={(e) => setCForm({ ...cForm, favoriteStation: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 cursor-pointer"
-          >
-            + Add Player
-          </button>
-        </form>
+  const [find, setFind] = useState("");
+  const shown = customers.filter((c) => `${c.name} ${c.phone || ""}`.toLowerCase().includes(find.trim().toLowerCase()));
 
-        <div className="space-y-2 max-h-[360px] overflow-y-auto text-xs">
-          {customers.map((c) => (
-            <div key={c.id} className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex justify-between">
-              <div>
-                <div className="font-bold text-white">{c.name}</div>
-                <div className="text-[11px] text-zinc-400">
-                  {c.phone || "No phone"} · Fav: {c.favoriteStation || "Any"}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-bold text-emerald-400">{c.loyaltyPoints} pts</div>
-                <div className="text-[10px] text-zinc-500">{c.visitCount} visits</div>
-              </div>
-            </div>
-          ))}
+  return (
+    <div>
+      <PageHead title="Players" hint="Your regulars, their points, and the packs they paid for in advance.">
+        <div className="mg-stats">
+          <Stat label="Players" value={customers.length} />
+          <Stat label="Packs" value={passes.length} />
         </div>
+      </PageHead>
+
+      <div className="mg-grid">
+        <Card title="Add a player" className="mg-5">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              startTransition(async () => {
+                try {
+                  await createCustomerProfileAction(cForm);
+                  setCForm({ name: "", phone: "", email: "", favoriteStation: "PS5" });
+                  onNotify("ok", "Player profile added.");
+                  router.refresh();
+                } catch (err: any) {
+                  onNotify("err", err?.message || "Failed to add player.");
+                }
+              });
+            }}
+            className="mg-form"
+          >
+            <Field label="Name" wide>
+              <input required value={cForm.name} onChange={(e) => setCForm({ ...cForm, name: e.target.value })} />
+            </Field>
+            <Field label="Phone">
+              <input value={cForm.phone} onChange={(e) => setCForm({ ...cForm, phone: e.target.value })} />
+            </Field>
+            <Field label="Likes to play">
+              <input value={cForm.favoriteStation} onChange={(e) => setCForm({ ...cForm, favoriteStation: e.target.value })} />
+            </Field>
+            <button type="submit" className="mg-btn is-main" disabled={isPending}>
+              Add player
+            </button>
+          </form>
+        </Card>
+
+        <Card title="All players" className="mg-7">
+          <Field label="Find by name or phone">
+            <input type="search" value={find} onChange={(e) => setFind(e.target.value)} />
+          </Field>
+          <ul className="mg-list">
+            {shown.map((c) => (
+              <li key={c.id}>
+                <i className="mg-face" aria-hidden="true">
+                  {c.name.slice(0, 1).toUpperCase()}
+                </i>
+                <div className="mg-grow">
+                  <b>{c.name}</b>
+                  <span>
+                    {c.phone || "No phone"} · Likes {c.favoriteStation || "anything"} · {c.visitCount} visits
+                  </span>
+                </div>
+                <strong>{c.loyaltyPoints} pts</strong>
+              </li>
+            ))}
+          </ul>
+          {shown.length === 0 && <Empty>{customers.length === 0 ? "No players yet. Add your first one." : "No player matches."}</Empty>}
+        </Card>
+
+        <Card title="Sell a pack" hint="Hours a player pays for now and uses later." className="mg-12">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              startTransition(async () => {
+                try {
+                  await issuePlayerPassAction({
+                    ...pForm,
+                    customerId: pForm.customerId || customers[0]?.id,
+                    pricePaise: Math.round(pForm.priceInr * 100),
+                  });
+                  onNotify("ok", "Player pass issued.");
+                  router.refresh();
+                } catch (err: any) {
+                  onNotify("err", err?.message || "Failed to issue pass.");
+                }
+              });
+            }}
+            className="mg-form is-row"
+          >
+            <Field label="Player">
+              <select value={pForm.customerId || customers[0]?.id || ""} onChange={(e) => setPForm({ ...pForm, customerId: e.target.value })}>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Pack name">
+              <input required value={pForm.name} onChange={(e) => setPForm({ ...pForm, name: e.target.value })} />
+            </Field>
+            <Field label="Hours">
+              <input type="number" min={1} value={pForm.totalUnits} onChange={(e) => setPForm({ ...pForm, totalUnits: Number(e.target.value) || 1 })} />
+            </Field>
+            <Field label="Price ₹">
+              <input type="number" min={0} value={pForm.priceInr} onChange={(e) => setPForm({ ...pForm, priceInr: Number(e.target.value) || 0 })} />
+            </Field>
+            <Field label="Valid for days">
+              <input type="number" min={1} value={pForm.validDays} onChange={(e) => setPForm({ ...pForm, validDays: Number(e.target.value) || 1 })} />
+            </Field>
+            <button type="submit" className="mg-btn is-main" disabled={isPending || customers.length === 0}>
+              Sell pack
+            </button>
+          </form>
+        </Card>
       </div>
 
-      <div className="lg:col-span-6 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Player Passes (Prepaid Hours &amp; Visit Packs)</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            startTransition(async () => {
-              try {
-                await issuePlayerPassAction({
-                  ...pForm,
-                  customerId: pForm.customerId || customers[0]?.id,
-                  pricePaise: Math.round(pForm.priceInr * 100),
-                });
-                onNotify("ok", "Player pass issued.");
-                router.refresh();
-              } catch (err: any) {
-                onNotify("err", err?.message || "Failed to issue pass.");
-              }
-            });
-          }}
-          className="grid grid-cols-2 gap-2 text-xs"
-        >
-          <select
-            value={pForm.customerId || customers[0]?.id || ""}
-            onChange={(e) => setPForm({ ...pForm, customerId: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          >
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <input
-            required
-            placeholder="Pass Name"
-            value={pForm.name}
-            onChange={(e) => setPForm({ ...pForm, name: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="number"
-            min={1}
-            placeholder="Units (Hours/Visits)"
-            value={pForm.totalUnits}
-            onChange={(e) => setPForm({ ...pForm, totalUnits: Number(e.target.value) || 1 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="submit"
-            disabled={isPending || customers.length === 0}
-            className="rounded-lg bg-[#a2e54b] text-zinc-950 font-bold py-2 cursor-pointer"
-          >
-            + Issue Player Pass
-          </button>
-        </form>
-
-        <div className="space-y-2 max-h-[360px] overflow-y-auto text-xs">
-          {passes.map((p) => (
-            <div key={p.id} className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex items-center justify-between gap-2">
+      <ul className="mg-tiles">
+        {passes.map((p) => (
+          <li key={p.id}>
+            <div className="mg-tile-top">
               <div>
-                <div className="font-bold text-white">
-                  {p.name} · <span className="text-orange-400">{p.customer?.name}</span>
-                </div>
-                <div className="text-[11px] text-zinc-400">
-                  {p.remainingUnits} / {p.totalUnits} {p.passType} remaining · Exp{" "}
-                  {p.expiresAt ? new Date(p.expiresAt).toLocaleDateString("en-IN") : "Never"}
-                </div>
+                <b>{p.customer?.name}</b>
+                <span>{p.name}</span>
+                <span>Ends {p.expiresAt ? new Date(p.expiresAt).toLocaleDateString("en-IN") : "never"}</span>
               </div>
-              {p.status === "active" && p.remainingUnits > 0 && (
+              <strong>
+                {p.remainingUnits}
+                <small>
+                  of {p.totalUnits} {p.passType} left
+                </small>
+              </strong>
+            </div>
+            <div className="mg-bar">
+              <i style={{ width: `${p.totalUnits ? Math.min(100, (p.remainingUnits / p.totalUnits) * 100) : 0}%` }} />
+            </div>
+            {p.status === "active" && p.remainingUnits > 0 && (
+              <div className="mg-acts">
                 <button
                   type="button"
+                  className="mg-btn"
                   disabled={isPending}
                   onClick={() =>
                     startTransition(async () => {
@@ -765,15 +631,15 @@ export function PlayersPassesPanel({
                       router.refresh();
                     })
                   }
-                  className="px-3 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-white font-semibold cursor-pointer"
                 >
-                  Redeem 1
+                  Use 1
                 </button>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {passes.length === 0 && <Empty>No packs sold yet.</Empty>}
     </div>
   );
 }
@@ -801,15 +667,15 @@ export function InventoryPanel({
   const lowStock = products.filter((p) => p.stockQty <= p.lowStockThreshold);
 
   return (
-    <div className="space-y-4">
-      {lowStock.length > 0 && (
-        <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 px-4 py-2.5 text-xs text-amber-300">
-          ⚠ Low Stock Alert: {lowStock.map((p) => `${p.name} (${p.stockQty})`).join(", ")}
+    <div>
+      <PageHead title="Drinks & snacks" hint="What you sell at the counter, and how many are left.">
+        <div className="mg-stats">
+          <Stat label="Items" value={products.length} />
+          <Stat label="Running low" value={lowStock.length} tone={lowStock.length ? "warn" : undefined} />
         </div>
-      )}
+      </PageHead>
 
-      <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">Drinks, Snacks &amp; Accessories Inventory</h2>
+      <Card title="Add an item" className="mg-gap">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -830,113 +696,85 @@ export function InventoryPanel({
               }
             });
           }}
-          className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs"
+          className="mg-form is-row"
         >
-          <input
-            required
-            placeholder="Item Name (e.g. Red Bull)"
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <select
-            value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          >
-            <option value="drink">Drink</option>
-            <option value="snack">Snack</option>
-            <option value="accessory">Accessory</option>
-          </select>
-          <input
-            type="number"
-            min={1}
-            placeholder="Price ₹"
-            value={form.priceInr}
-            onChange={(e) => setForm({ ...form, priceInr: Number(e.target.value) || 0 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <input
-            type="number"
-            min={0}
-            placeholder="Opening Stock"
-            value={form.stockQty}
-            onChange={(e) => setForm({ ...form, stockQty: Number(e.target.value) || 0 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="submit"
-            disabled={isPending}
-            className="rounded-lg bg-[#a2e54b] text-zinc-950 font-bold py-2 cursor-pointer"
-          >
-            + Add Product
+          <Field label="Name">
+            <input required placeholder="Red Bull" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </Field>
+          <Field label="Kind">
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              <option value="drink">Drink</option>
+              <option value="snack">Snack</option>
+              <option value="accessory">Accessory</option>
+            </select>
+          </Field>
+          <Field label="Price ₹">
+            <input type="number" min={1} value={form.priceInr} onChange={(e) => setForm({ ...form, priceInr: Number(e.target.value) || 0 })} />
+          </Field>
+          <Field label="How many now">
+            <input type="number" min={0} value={form.stockQty} onChange={(e) => setForm({ ...form, stockQty: Number(e.target.value) || 0 })} />
+          </Field>
+          <button type="submit" className="mg-btn is-main" disabled={isPending}>
+            Add item
           </button>
         </form>
+      </Card>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-zinc-900/70 text-[10px] uppercase text-zinc-400 border-b border-zinc-800">
-              <tr>
-                <th className="px-4 py-2.5">Product</th>
-                <th className="px-4 py-2.5">Category</th>
-                <th className="px-4 py-2.5">Price</th>
-                <th className="px-4 py-2.5">Stock Qty</th>
-                <th className="px-4 py-2.5 text-right">Stock Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800/80">
-              {products.map((p) => (
-                <tr key={p.id}>
-                  <td className="px-4 py-2.5 font-semibold text-white">{p.name}</td>
-                  <td className="px-4 py-2.5 capitalize text-zinc-400">{p.category}</td>
-                  <td className="px-4 py-2.5 font-bold text-emerald-400">{rs(p.pricePaise)}</td>
-                  <td className="px-4 py-2.5 font-mono">
-                    <span className={p.stockQty <= p.lowStockThreshold ? "text-amber-400 font-bold" : "text-white"}>
-                      {p.stockQty}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5 text-right space-x-1.5">
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() =>
-                        startTransition(async () => {
-                          await adjustProductStockAction(p.id, {
-                            movementType: "receipt",
-                            qty: 10,
-                            reason: "Stock receipt +10",
-                          });
-                          router.refresh();
-                        })
-                      }
-                      className="px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 font-semibold cursor-pointer"
-                    >
-                      +10 Receipt
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isPending || p.stockQty <= 0}
-                      onClick={() =>
-                        startTransition(async () => {
-                          await adjustProductStockAction(p.id, {
-                            movementType: "damaged",
-                            qty: 1,
-                            reason: "Damaged write-off",
-                          });
-                          router.refresh();
-                        })
-                      }
-                      className="px-2.5 py-1 rounded bg-red-500/20 text-red-300 font-semibold cursor-pointer"
-                    >
-                      -1 Damaged
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ul className="mg-tiles">
+        {products.map((p) => (
+          <li key={p.id} data-low={p.stockQty <= p.lowStockThreshold ? "" : undefined}>
+            <div className="mg-tile-top">
+              <div>
+                <b>{p.name}</b>
+                <span>
+                  {p.category} · {rs(p.pricePaise)}
+                </span>
+              </div>
+              <strong>
+                {p.stockQty}
+                <small>left</small>
+              </strong>
+            </div>
+            <div className="mg-acts">
+              <button
+                type="button"
+                className="mg-btn is-good"
+                disabled={isPending}
+                onClick={() =>
+                  startTransition(async () => {
+                    await adjustProductStockAction(p.id, {
+                      movementType: "receipt",
+                      qty: 10,
+                      reason: "Stock receipt +10",
+                    });
+                    router.refresh();
+                  })
+                }
+              >
+                Add 10
+              </button>
+              <button
+                type="button"
+                className="mg-btn"
+                disabled={isPending || p.stockQty <= 0}
+                onClick={() =>
+                  startTransition(async () => {
+                    await adjustProductStockAction(p.id, {
+                      movementType: "damaged",
+                      qty: 1,
+                      reason: "Damaged write-off",
+                    });
+                    router.refresh();
+                  })
+                }
+              >
+                1 damaged
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {products.length === 0 && <Empty>No items yet. Add your first drink or snack above.</Empty>}
     </div>
   );
 }
@@ -976,46 +814,18 @@ export function EquipmentPanel({
     return true;
   });
 
-  return (
-    <div className="space-y-5">
-      <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-white">Find Free Station by Game &amp; Working Controllers</h2>
-            <p className="text-[11px] text-zinc-400">
-              Instant filter across available stations with required game title &amp; controller count
-            </p>
-          </div>
-          <div className="flex gap-2 text-xs">
-            <input
-              placeholder="Requested Game (e.g. FIFA, Tekken)"
-              value={gameQuery}
-              onChange={(e) => setGameQuery(e.target.value)}
-              className="rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-white"
-            />
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={minControllers}
-              onChange={(e) => setMinControllers(Number(e.target.value) || 1)}
-              className="w-20 rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-white"
-              title="Min working controllers"
-            />
-          </div>
-        </div>
-        <div className="flex flex-wrap gap-2 text-xs">
-          {matchingFreeStations.map((s) => (
-            <span key={s.id} className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
-              <strong>{s.name}</strong> ({s.stationType}) · {s.workingControllers ?? 2} controllers ok
-            </span>
-          ))}
-        </div>
-      </div>
+  const types: string[] = Array.from(new Set<string>(stations.map((x) => x.stationType)));
+  const art = (type: string) => (
+    <i className="mg-pic" style={{ ["--game" as string]: gameColour(type || "", types) }}>
+      <GameArt type={type || ""} />
+    </i>
+  );
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white">Log Equipment / Controller Fault</h3>
+  return (
+    <div>
+      <PageHead title="Repairs & equipment" hint="Report something broken, and find a free station with enough controllers." />
+      <div className="mg-grid">
+        <Card title="Report a problem" className="mg-5">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1030,63 +840,48 @@ export function EquipmentPanel({
                 }
               });
             }}
-            className="space-y-2.5 text-xs"
+            className="mg-form"
           >
-            <select
-              value={faultForm.stationId}
-              onChange={(e) => setFaultForm({ ...faultForm, stationId: e.target.value })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white"
-            >
-              {stations.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.workingControllers ?? 2}/{s.totalControllers ?? 2} controllers)
-                </option>
-              ))}
-            </select>
-            <input
-              required
-              placeholder="Fault description (e.g. Left stick drift on DualSense #2)"
-              value={faultForm.title}
-              onChange={(e) => setFaultForm({ ...faultForm, title: e.target.value })}
-              className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white"
-            />
-            <label className="flex items-center gap-2 text-zinc-300">
-              <input
-                type="checkbox"
-                checked={faultForm.putStationInMaintenance}
-                onChange={(e) =>
-                  setFaultForm({ ...faultForm, putStationInMaintenance: e.target.checked })
-                }
-              />
-              Move station to Maintenance
+            <Field label="Station" wide>
+              <select value={faultForm.stationId} onChange={(e) => setFaultForm({ ...faultForm, stationId: e.target.value })}>
+                {stations.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name} ({x.workingControllers ?? 2}/{x.totalControllers ?? 2} controllers)
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="What is wrong" wide>
+              <input required placeholder="Left stick moves on its own" value={faultForm.title} onChange={(e) => setFaultForm({ ...faultForm, title: e.target.value })} />
+            </Field>
+            <label className="mg-check">
+              <input type="checkbox" checked={faultForm.putStationInMaintenance} onChange={(e) => setFaultForm({ ...faultForm, putStationInMaintenance: e.target.checked })} />
+              Stop using this station until fixed
             </label>
-            <button
-              type="submit"
-              disabled={isPending || stations.length === 0}
-              className="w-full py-2 rounded-lg bg-orange-500 text-white font-bold cursor-pointer"
-            >
-              Report Fault
+            <button type="submit" className="mg-btn is-main" disabled={isPending || stations.length === 0}>
+              Report problem
             </button>
           </form>
-        </div>
+        </Card>
 
-        <div className="lg:col-span-7 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white">Repair &amp; Fault Log ({issues.length})</h3>
-          <div className="space-y-2 max-h-[340px] overflow-y-auto text-xs">
+        <Card title={`Repair list (${issues.length})`} className="mg-7">
+          <ul className="mg-list">
             {issues.map((iss) => (
-              <div key={iss.id} className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-bold text-white">
+              <li key={iss.id}>
+                {art(iss.station?.stationType)}
+                <div className="mg-grow">
+                  <b>
                     {iss.station?.name}: {iss.title}
-                  </div>
-                  <div className="text-[11px] text-zinc-400">
-                    Status: <strong className="uppercase">{iss.status}</strong> · Reported by {iss.reportedBy}
-                    {iss.repairNotes ? ` · Repair: ${iss.repairNotes}` : ""}
-                  </div>
+                  </b>
+                  <span>
+                    {iss.status} · Reported by {iss.reportedBy}
+                    {iss.repairNotes ? ` · ${iss.repairNotes}` : ""}
+                  </span>
                 </div>
                 {iss.status !== "resolved" && (
                   <button
                     type="button"
+                    className="mg-btn is-good"
                     disabled={isPending}
                     onClick={() =>
                       startTransition(async () => {
@@ -1098,15 +893,37 @@ export function EquipmentPanel({
                         router.refresh();
                       })
                     }
-                    className="px-3 py-1.5 rounded bg-emerald-500 text-white font-bold cursor-pointer"
                   >
-                    Mark Repaired → Ready
+                    Fixed
                   </button>
                 )}
-              </div>
+              </li>
             ))}
+          </ul>
+          {issues.length === 0 && <Empty>Nothing is broken.</Empty>}
+        </Card>
+
+        <Card title="Find a free station" hint={`${matchingFreeStations.length} match`} className="mg-12">
+          <div className="mg-form is-row">
+            <Field label="Game title">
+              <input placeholder="FIFA, Tekken" value={gameQuery} onChange={(e) => setGameQuery(e.target.value)} />
+            </Field>
+            <Field label="Controllers needed">
+              <input type="number" min={1} max={8} value={minControllers} onChange={(e) => setMinControllers(Number(e.target.value) || 1)} />
+            </Field>
           </div>
-        </div>
+          <ul className="mg-minis">
+            {matchingFreeStations.map((x) => (
+              <li key={x.id}>
+                {art(x.stationType)}
+                <div>
+                  <b>{x.name}</b>
+                  <span>{x.workingControllers ?? 2} controllers work</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
     </div>
   );
@@ -1131,32 +948,29 @@ export function ShiftsCashPanel({
 
   if (!openShift) {
     return (
-      <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-6 max-w-md space-y-4 text-xs">
-        <h2 className="text-base font-bold text-white">Open New Counter Shift</h2>
-        <div>
-          <label className="block text-zinc-400 mb-1">Opening Cash Float (₹)</label>
-          <input
-            type="number"
-            min={0}
-            value={floatInr}
-            onChange={(e) => setFloatInr(Number(e.target.value) || 0)}
-            className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white"
-          />
-        </div>
-        <button
-          type="button"
-          disabled={isPending}
-          onClick={() =>
-            startTransition(async () => {
-              await openShiftAction({ startingCashPaise: Math.round(floatInr * 100) });
-              onNotify("ok", "Shift opened.");
-              router.refresh();
-            })
-          }
-          className="w-full py-2.5 rounded-lg bg-[#a2e54b] text-zinc-950 font-bold cursor-pointer"
-        >
-          Open Shift Drawer
-        </button>
+      <div className="mg-narrow">
+        <PageHead title="Cash drawer" hint="Open the drawer before you take money." />
+        <Card title="Start a shift">
+          <div className="mg-form">
+            <Field label="Cash in the drawer now ₹" wide>
+              <input type="number" min={0} value={floatInr} onChange={(e) => setFloatInr(Number(e.target.value) || 0)} />
+            </Field>
+            <button
+              type="button"
+              className="mg-btn is-main"
+              disabled={isPending}
+              onClick={() =>
+                startTransition(async () => {
+                  await openShiftAction({ startingCashPaise: Math.round(floatInr * 100) });
+                  onNotify("ok", "Shift opened.");
+                  router.refresh();
+                })
+              }
+            >
+              Open shift
+            </button>
+          </div>
+        </Card>
       </div>
     );
   }
@@ -1166,117 +980,88 @@ export function ShiftsCashPanel({
   const cardPaise = openShift.totalCardPaise || openShift.totalCard * 100;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      <div className="lg:col-span-6 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4 text-xs">
-        <div className="flex justify-between items-center">
-          <h2 className="text-sm font-bold text-white">Open Shift Cash Drawer</h2>
-          <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold">
-            OPEN · {openShift.cashierName}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-3">
-          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-            <div className="text-zinc-400">Expected Cash</div>
-            <div className="text-lg font-extrabold text-emerald-400 mt-0.5">{rs(expectedPaise)}</div>
-          </div>
-          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-            <div className="text-zinc-400">UPI Collected</div>
-            <div className="text-lg font-extrabold text-white mt-0.5">{rs(upiPaise)}</div>
-          </div>
-          <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-            <div className="text-zinc-400">Card Collected</div>
-            <div className="text-lg font-extrabold text-white mt-0.5">{rs(cardPaise)}</div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <select
-            value={movForm.type}
-            onChange={(e) => setMovForm({ ...movForm, type: e.target.value as any })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          >
-            <option value="cash_in">Cash In</option>
-            <option value="cash_out">Cash Out</option>
-            <option value="drop">Safe Drop</option>
-          </select>
-          <input
-            type="number"
-            min={1}
-            value={movForm.amountInr}
-            onChange={(e) => setMovForm({ ...movForm, amountInr: Number(e.target.value) || 0 })}
-            className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-          />
-          <button
-            type="button"
-            disabled={isPending}
-            onClick={() =>
-              startTransition(async () => {
-                await recordCashMovementAction(openShift.id, {
-                  type: movForm.type,
-                  amountPaise: Math.round(movForm.amountInr * 100),
-                  reason: movForm.reason || "Counter drawer adjustment",
-                });
-                onNotify("ok", "Cash movement recorded.");
-                router.refresh();
-              })
-            }
-            className="rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-bold cursor-pointer"
-          >
-            Record Movement
-          </button>
-        </div>
-
-        {(openShift.cashMovements || []).length > 0 && (
-          <div className="space-y-1 max-h-40 overflow-y-auto">
-            {openShift.cashMovements.map((m: any) => (
-              <div key={m.id} className="flex justify-between rounded bg-zinc-900/60 px-3 py-1.5">
-                <span className="uppercase font-semibold text-zinc-300">
-                  {m.type.replace("_", " ")} · {m.reason}
-                </span>
-                <span className="font-mono text-white">{rs(m.amountPaise)}</span>
-              </div>
-            ))}
-          </div>
-        )}
+    <div>
+      <PageHead title="Cash drawer" hint={`Shift open: ${openShift.cashierName}`} />
+      <div className="mg-stats is-big">
+        <Stat label="Cash that should be in the drawer" value={rs(expectedPaise)} tone="good" />
+        <Stat label="Paid by UPI" value={rs(upiPaise)} />
+        <Stat label="Paid by card" value={rs(cardPaise)} />
       </div>
+      <div className="mg-grid">
+        <Card title="Put in or take out cash" className="mg-7">
+          <div className="mg-form is-row">
+            <Field label="What">
+              <select value={movForm.type} onChange={(e) => setMovForm({ ...movForm, type: e.target.value as any })}>
+                <option value="cash_in">Put cash in</option>
+                <option value="cash_out">Take cash out</option>
+                <option value="drop">Move to safe</option>
+              </select>
+            </Field>
+            <Field label="Amount ₹">
+              <input type="number" min={1} value={movForm.amountInr} onChange={(e) => setMovForm({ ...movForm, amountInr: Number(e.target.value) || 0 })} />
+            </Field>
+            <button
+              type="button"
+              className="mg-btn is-main"
+              disabled={isPending}
+              onClick={() =>
+                startTransition(async () => {
+                  await recordCashMovementAction(openShift.id, {
+                    type: movForm.type,
+                    amountPaise: Math.round(movForm.amountInr * 100),
+                    reason: movForm.reason || "Counter drawer adjustment",
+                  });
+                  onNotify("ok", "Cash movement recorded.");
+                  router.refresh();
+                })
+              }
+            >
+              Record
+            </button>
+          </div>
+          <ul className="mg-list">
+            {(openShift.cashMovements || []).map((m: any) => (
+              <li key={m.id}>
+                <div className="mg-grow">
+                  <b className="mg-cap">{m.type.replace("_", " ")}</b>
+                  <span>{m.reason}</span>
+                </div>
+                <strong>{rs(m.amountPaise)}</strong>
+              </li>
+            ))}
+          </ul>
+        </Card>
 
-      <div className="lg:col-span-6 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-3 text-xs">
-        <h3 className="text-sm font-bold text-white">Close Shift &amp; Session Handover</h3>
-        <input
-          type="number"
-          placeholder={`Counted Cash Drawer ₹ (Expected ${(expectedPaise / 100).toFixed(2)})`}
-          value={countedInr}
-          onChange={(e) => setCountedInr(e.target.value)}
-          className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white"
-        />
-        <textarea
-          rows={3}
-          placeholder="Running session handover notes for next cashier…"
-          value={handoverNotes}
-          onChange={(e) => setHandoverNotes(e.target.value)}
-          className="w-full rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-white"
-        />
-        <button
-          type="button"
-          disabled={isPending || !countedInr}
-          onClick={() =>
-            startTransition(async () => {
-              const res = await closeShiftWithCountAction(openShift.id, {
-                countedCashPaise: Math.round((Number(countedInr) || 0) * 100),
-                handoverNotes,
-              });
-              onNotify(
-                "ok",
-                `Shift closed. Variance: ${rs(res.closed.cashDiffPaise || 0)}. Handed over ${res.runningSessionsHandedOver} live sessions.`
-              );
-              router.refresh();
-            })
-          }
-          className="w-full py-2.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold cursor-pointer disabled:opacity-45"
-        >
-          Close Shift &amp; Reconcile Drawer
-        </button>
+        <Card title="End the shift" hint="Count the cash and type the total." className="mg-5">
+          <div className="mg-form">
+            <Field label="Cash you counted ₹" wide>
+              <input type="number" placeholder={(expectedPaise / 100).toFixed(2)} value={countedInr} onChange={(e) => setCountedInr(e.target.value)} />
+            </Field>
+            <Field label="Note for the next person" wide>
+              <textarea rows={3} value={handoverNotes} onChange={(e) => setHandoverNotes(e.target.value)} />
+            </Field>
+            <button
+              type="button"
+              className="mg-btn is-main"
+              disabled={isPending || !countedInr}
+              onClick={() =>
+                startTransition(async () => {
+                  const res = await closeShiftWithCountAction(openShift.id, {
+                    countedCashPaise: Math.round((Number(countedInr) || 0) * 100),
+                    handoverNotes,
+                  });
+                  onNotify(
+                    "ok",
+                    `Shift closed. Variance: ${rs(res.closed.cashDiffPaise || 0)}. Handed over ${res.runningSessionsHandedOver} live sessions.`
+                  );
+                  router.refresh();
+                })
+              }
+            >
+              End shift
+            </button>
+          </div>
+        </Card>
       </div>
     </div>
   );
@@ -1341,87 +1126,51 @@ export function ReportsMorePanel({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Reports Section */}
-      <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-4 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-bold text-white">Sales vs Collections &amp; Center Reconciliation Report</h2>
-            <p className="text-[11px] text-zinc-400">
-              Attributes sales to session/sale date and collections to payment collection date
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {maxCenters > 1 && (
-              <select
-                value={venueFilter}
-                onChange={(e) => setVenueFilter(e.target.value)}
-                className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-1.5 text-white"
-              >
-                <option value="all">All Centers ({centers.length})</option>
-                {centers.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              disabled={isPending}
-              onClick={handleLoadReport}
-              className="px-4 py-1.5 rounded-lg bg-orange-500 text-white font-bold cursor-pointer"
-            >
-              Run Report
-            </button>
-            {report && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-semibold cursor-pointer"
-              >
-                Export CSV
+    <div>
+      <PageHead title="Reports & more" hint="Money report, tournaments, TV screen and counter PC sync." />
+      <div className="mg-grid">
+        <Card
+          title="Money report"
+          hint="Sales are counted on the day played, money on the day paid."
+          className="mg-12"
+          action={
+            <div className="mg-acts">
+              {maxCenters > 1 && (
+                <select aria-label="Center" value={venueFilter} onChange={(e) => setVenueFilter(e.target.value)}>
+                  <option value="all">All centers ({centers.length})</option>
+                  {centers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" className="mg-btn is-main" disabled={isPending} onClick={handleLoadReport}>
+                Show report
               </button>
-            )}
-          </div>
-        </div>
+              {report && (
+                <button type="button" className="mg-btn" onClick={handleExportCsv}>
+                  Download
+                </button>
+              )}
+            </div>
+          }
+        >
+          {report ? (
+            <div className="mg-stats is-big">
+              <Stat label="Sales" value={rs(report.totalSalesPaise)} />
+              <Stat label="Money received" value={rs(report.grossCollectionsPaise)} tone="good" />
+              <Stat label="Still unpaid" value={rs(report.unpaidBalancePaise)} tone="warn" />
+              <Stat label="Refunds" value={rs(report.refundsPaise)} tone="bad" />
+              <Stat label="Cash difference" value={rs(report.cashDifferencePaise)} />
+              <Stat label="Players who came back" value={report.repeatVisitorsCount} />
+            </div>
+          ) : (
+            <Empty>Press Show report to see your numbers.</Empty>
+          )}
+        </Card>
 
-        {report && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Sales (Sale Date)</div>
-              <div className="text-lg font-extrabold text-white mt-0.5">{rs(report.totalSalesPaise)}</div>
-            </div>
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Collections (Pay Date)</div>
-              <div className="text-lg font-extrabold text-emerald-400 mt-0.5">
-                {rs(report.grossCollectionsPaise)}
-              </div>
-            </div>
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Unpaid Balances</div>
-              <div className="text-lg font-extrabold text-amber-400 mt-0.5">{rs(report.unpaidBalancePaise)}</div>
-            </div>
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Refunds</div>
-              <div className="text-lg font-extrabold text-red-400 mt-0.5">{rs(report.refundsPaise)}</div>
-            </div>
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Cash Variance</div>
-              <div className="text-lg font-extrabold text-white mt-0.5">{rs(report.cashDifferencePaise)}</div>
-            </div>
-            <div className="rounded-xl bg-zinc-900 border border-zinc-800 p-3">
-              <div className="text-zinc-400">Repeat Players</div>
-              <div className="text-lg font-extrabold text-sky-400 mt-0.5">{report.repeatVisitorsCount}</div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Tournaments + Customer Display + Windows Offline Recovery */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-        <div className="lg:col-span-7 rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white">Tournaments &amp; Registrations</h3>
+        <Card title="Tournaments" className="mg-7">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1437,51 +1186,40 @@ export function ReportsMorePanel({
                 router.refresh();
               });
             }}
-            className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+            className="mg-form"
           >
-            <input
-              required
-              placeholder="Tournament Name"
-              value={tForm.name}
-              onChange={(e) => setTForm({ ...tForm, name: e.target.value })}
-              className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-            <input
-              placeholder="Game Title"
-              value={tForm.gameTitle}
-              onChange={(e) => setTForm({ ...tForm, gameTitle: e.target.value })}
-              className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-            <input
-              type="number"
-              placeholder="Entry ₹"
-              value={tForm.entryFeeInr}
-              onChange={(e) => setTForm({ ...tForm, entryFeeInr: Number(e.target.value) || 0 })}
-              className="rounded-lg bg-zinc-900 border border-zinc-700 px-2.5 py-2 text-white"
-            />
-            <button type="submit" className="rounded-lg bg-[#a2e54b] text-zinc-950 font-bold py-2 cursor-pointer">
-              + Tournament
+            <Field label="Tournament name">
+              <input required value={tForm.name} onChange={(e) => setTForm({ ...tForm, name: e.target.value })} />
+            </Field>
+            <Field label="Game">
+              <input value={tForm.gameTitle} onChange={(e) => setTForm({ ...tForm, gameTitle: e.target.value })} />
+            </Field>
+            <Field label="Entry fee ₹">
+              <input type="number" value={tForm.entryFeeInr} onChange={(e) => setTForm({ ...tForm, entryFeeInr: Number(e.target.value) || 0 })} />
+            </Field>
+            <Field label="Prize money ₹">
+              <input type="number" value={tForm.prizePoolInr} onChange={(e) => setTForm({ ...tForm, prizePoolInr: Number(e.target.value) || 0 })} />
+            </Field>
+            <button type="submit" className="mg-btn is-main">
+              Create tournament
             </button>
           </form>
-
-          <div className="space-y-2">
+          <ul className="mg-list">
             {tournaments.map((t) => (
-              <div key={t.id} className="rounded-xl bg-zinc-900/70 border border-zinc-800 p-3 space-y-2">
-                <div className="flex justify-between font-bold text-white">
-                  <span>{t.name} ({t.gameTitle})</span>
-                  <span className="text-emerald-400">
-                    Entry {rs(t.entryFeePaise)} · Prize {rs(t.prizePoolPaise)} ({t.entries?.length || 0} players)
+              <li key={t.id}>
+                <div className="mg-grow">
+                  <b>
+                    {t.name} · {t.gameTitle}
+                  </b>
+                  <span>
+                    Entry {rs(t.entryFeePaise)} · Prize {rs(t.prizePoolPaise)} · {t.entries?.length || 0} players
                   </span>
                 </div>
-                <div className="flex gap-2">
-                  <input
-                    placeholder="Register player name"
-                    value={regForm[t.id] || ""}
-                    onChange={(e) => setRegForm({ ...regForm, [t.id]: e.target.value })}
-                    className="flex-1 rounded bg-zinc-950 border border-zinc-700 px-2.5 py-1 text-white"
-                  />
+                <div className="mg-acts is-full">
+                  <input aria-label="Player name" placeholder="Player name" value={regForm[t.id] || ""} onChange={(e) => setRegForm({ ...regForm, [t.id]: e.target.value })} />
                   <button
                     type="button"
+                    className="mg-btn"
                     onClick={() =>
                       startTransition(async () => {
                         await registerTournamentEntryAction(t.id, {
@@ -1493,45 +1231,29 @@ export function ReportsMorePanel({
                         router.refresh();
                       })
                     }
-                    className="px-3 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-white font-semibold"
                   >
-                    + Register
+                    Add player
                   </button>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
-        </div>
+          </ul>
+        </Card>
 
-        <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-2">
-            <h3 className="text-sm font-bold text-white">Customer Lobby Timer &amp; Queue Display</h3>
-            <p className="text-[11px] text-zinc-400">
-              Open on a lobby TV/monitor. Player phone numbers are automatically masked.
-            </p>
-            <a
-              href={`/center-admin/display/${center.id}`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold"
-            >
-              Open Public Display Screen ↗
+        <div className="mg-5 mg-stack">
+          <Card title="TV screen for players" hint="Shows timers and the queue. Phone numbers stay hidden.">
+            <a className="mg-btn is-main" href={`/center-admin/display/${center.id}`} target="_blank" rel="noreferrer">
+              Open TV screen
             </a>
-          </div>
-
-          <div className="rounded-2xl bg-[#16171d] border border-zinc-800 p-5 space-y-2.5">
-            <h3 className="text-sm font-bold text-white">Windows Counter PC Offline Recovery</h3>
-            <p className="text-[11px] text-zinc-400">
-              Designated PC ID reconciles queued offline actions idempotently without duplicating sessions, stock, or receipts.
-            </p>
-            <div className="flex gap-2">
-              <input
-                value={pcId}
-                onChange={(e) => setPcId(e.target.value)}
-                className="flex-1 rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-1.5 text-white font-mono"
-              />
+          </Card>
+          <Card title="Counter PC sync" hint="Use after the internet was down.">
+            <div className="mg-form">
+              <Field label="PC ID" wide>
+                <input value={pcId} onChange={(e) => setPcId(e.target.value)} />
+              </Field>
               <button
                 type="button"
+                className="mg-btn"
                 disabled={isPending}
                 onClick={() =>
                   startTransition(async () => {
@@ -1553,12 +1275,11 @@ export function ReportsMorePanel({
                     }
                   })
                 }
-                className="px-3.5 py-1.5 rounded-lg bg-[#a2e54b] text-zinc-950 font-bold cursor-pointer"
               >
-                Reconcile Now
+                Sync now
               </button>
             </div>
-          </div>
+          </Card>
         </div>
       </div>
     </div>

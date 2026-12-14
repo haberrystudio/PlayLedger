@@ -55,13 +55,13 @@ export function ResetPasswordForm() {
           onChange={(e) => setNewPassword(e.target.value)}
           placeholder="New password (8+ characters)"
           aria-label="New password"
-          className="w-full rounded-full border border-zinc-200 bg-white pl-5 pr-11 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#78c828] focus:ring-2 focus:ring-[#a2e54b]/30 transition"
+          className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
         />
         <button
           type="button"
           onClick={() => setShowNew((v) => !v)}
           aria-label={showNew ? "Hide new password" : "Show new password"}
-          className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1"
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-300 p-1"
         >
           {showNew ? (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -89,13 +89,13 @@ export function ResetPasswordForm() {
           onChange={(e) => setConfirmPassword(e.target.value)}
           placeholder="Confirm new password"
           aria-label="Confirm new password"
-          className="w-full rounded-full border border-zinc-200 bg-white pl-5 pr-11 py-3 text-sm text-zinc-900 placeholder:text-zinc-400 outline-none focus:border-[#78c828] focus:ring-2 focus:ring-[#a2e54b]/30 transition"
+          className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
         />
         <button
           type="button"
           onClick={() => setShowConfirm((v) => !v)}
           aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
-          className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 p-1"
+          className="absolute right-4 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-300 p-1"
         >
           {showConfirm ? (
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -122,7 +122,7 @@ export function ResetPasswordForm() {
       <button
         type="submit"
         disabled={isUpdating}
-        className="w-full rounded-full bg-[#a2e54b] hover:bg-[#93da38] active:scale-[0.99] text-zinc-900 font-semibold py-3 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
+        className="w-full rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-semibold py-3 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
       >
         {isUpdating ? "Updating password…" : "Update password"}
       </button>

@@ -1403,3 +1403,8 @@ body:has(.lx) { overflow-x: clip; overflow-y: visible; }
 .lx-group-chips button { min-height: 32px; padding: 6px 12px; border-radius: 999px; border: 1px solid #3f3b38; color: #fff; font-size: 12px; font-weight: 600; }
 .lx-group-chips button:hover, .lx-group-chips button[aria-pressed="true"] { background: #ff5a1f; border-color: #ff5a1f; color: #160a04; }
 .lx-pin-group { position: absolute; right: 8px; bottom: 8px; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 999px; background: #fff; color: #141210; font-size: 10px; font-weight: 800; }
+
+/* long times: the amount drops to its own line instead of being cut off */
+.lx-tiles.lx-simple li { container-type: inline-size; }
+.lx-tiles.lx-simple .lx-tile-time { flex-wrap: wrap; row-gap: 6px; }
+.lx-tiles.lx-simple .lx-tile-time b { font-size: min(30px, 14cqi); white-space: nowrap; }

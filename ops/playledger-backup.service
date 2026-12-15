@@ -1,0 +1,11 @@
+[Unit]
+Description=PlayLedger PostgreSQL archive
+After=network-online.target
+[Service]
+Type=oneshot
+User=playledger-backup
+EnvironmentFile=/etc/playledger/backup.env
+ExecStart=/usr/bin/node /opt/playledger/ops/backup.cjs
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true

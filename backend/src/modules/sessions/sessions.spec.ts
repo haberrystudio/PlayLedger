@@ -256,6 +256,11 @@ describe('Sessions, Billing Idempotency, Transfers & Center Isolation (Unit)', (
       $transaction: jest.fn(async (fn: any) =>
         fn({
           billingSlip: {
+            updateMany: jest.fn(async ({where}:any)=>{
+              const row=slipsDb[where.id];
+              return {count:Number(!!row && row.venueId===where.venueId && row.paidPaise===where.paidPaise &&
+                row.totalPaise===where.totalPaise && where.paymentStatus.in.includes(row.paymentStatus))};
+            }),
             findUnique: jest.fn(async ({ where }: any) => ({
               ...slipsDb[where.id],
               items: [],

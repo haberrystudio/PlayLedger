@@ -119,4 +119,49 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   assert.equal((await db.shift.findUniqueOrThrow({where:{id:drawer.id}})).expectedCashPaise,billingSlip.totalPaise);
   assert.equal(await db.auditEvent.count({where:{action:'ledger.counter_payments.insert'}}),1);
   await assert.rejects(db.auditEvent.deleteMany({where:{actorRole:'Ledger'}}));
+
+  // Simultaneous operators attempting to collect the same unpaid bill.
+  const {BillingService}=require('../../backend/dist/modules/billing/billing.service');
+  const {AuditService}=require('../../backend/dist/modules/audit/audit.service');
+  const billing=new BillingService(db,{assertPermission(){},assertSameCenter(v,u){assert.equal(v,u.venueId);}},
+    new AuditService(db),{execute:op=>op.run()},{enqueue:async()=>{}});
+  const bill=await db.billingSlip.create({data:{venueId:venue.id,slipNumber:'competing',stationName:'A',
+    stationType:'PS5',customerName:'Test',issuedBy:email,subtotalPaise:10000,totalPaise:10000,
+    items:{create:{itemType:'play',description:'Play',unitPricePaise:10000,totalPaise:10000}}}});
+  const staff={...user,canonicalRole:'STAFF'};
+  await assert.rejects(billing.applyBillDiscount(bill.id,{discountPaise:100,reason:'Test'},staff),/approval/);
+  const results=await Promise.allSettled(Array.from({length:8},(_,i)=>billing.collectBillPayments(bill.id,
+    {payments:[{method:'cash',amountPaise:10000}]},{...staff,email:'staff'+i+'@example.org'})));
+  assert.equal(results.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(results));
+  assert.equal(await db.counterPayment.count({where:{billId:bill.id}}),1);
+  const manager={...user,canonicalRole:'CENTER_ADMIN'};
+  const refunds=await Promise.allSettled([1,2].map(()=>billing.refundBillPayment(bill.id,
+    {method:'cash',amountPaise:8000,reason:'Test return'},manager)));
+  assert.equal(refunds.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal(await db.auditEvent.count({where:{action:'review.counter_payments.insert'}}),1);
+
+  const batch=Array.from({length:200},(_,i)=>({id:'center-'+i,name:'Test '+i,orgId:org.id}));
+  await db.venue.createMany({data:batch});
+  await db.station.createMany({data:batch.map(v=>({venueId:v.id,name:v.id}))});
+  const started=Date.now();
+  await Promise.all(batch.map(async v=>{
+    const d=await centers.getDashboard({...user,venueId:v.id,venue:v});
+    assert.equal(d.center.id,v.id);
+    assert.equal(d.stations[0].name,v.id);
+    assert.equal(d.billingSlips.length,0);
+  }));
+  console.log('200 concurrent center dashboard reads in ms',Date.now()-started);
+
+  Object.assign(process.env,{PGHOST:'127.0.0.1',PGPORT:'55437',PGUSER:'counter',PGPASSWORD:password,PGDATABASE:'postgres'});
+  const dump=require('../../ops/backup.cjs').backup(dir,path.join(root,version,'bin'));
+  pg('createdb',['restore_test']);
+  pg('pg_restore',['-d','restore_test','--exit-on-error','--no-owner',dump]);
+  const restored=new PrismaClient({datasourceUrl:url.replace(/postgres$/,'restore_test')});
+  try {
+    assert.equal(await restored.venue.count(),201);
+    assert.equal(await restored.counterPayment.count(),await db.counterPayment.count());
+    assert.equal(await restored.offlineSyncLog.count(),7);
+    assert.equal(await restored.auditEvent.count(),await db.auditEvent.count());
+    assert.equal((await restored.billingSlip.findUniqueOrThrow({where:{id:bill.id}})).refundedPaise,8000);
+  } finally { await restored.$disconnect(); }
 });

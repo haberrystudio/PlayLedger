@@ -179,7 +179,7 @@ export class CentersService {
         venueId: principal.venueId,
         orgId: principal.orgId,
       },
-      center: venue,
+      center: { ...venue, managerPinHash: undefined },
       centers: orgCenters,
       maxCenters: principal.maxCenters,
       kpis: {
@@ -218,7 +218,7 @@ export class CentersService {
       },
     });
     if (!venue) throw new NotFoundException('Center not found');
-    return venue;
+    return { ...venue, managerPinHash: undefined };
   }
 
   async updateSettings(body: unknown, principal: CenterPrincipal) {
@@ -277,7 +277,7 @@ export class CentersService {
       reason: 'Center settings updated by center admin',
     });
 
-    return updated;
+    return { ...updated, managerPinHash: undefined };
   }
 
   async getPublicCustomerDisplay(venueId: string) {

@@ -35,11 +35,10 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   });
   const url = 'postgresql://counter:'+password+'@127.0.0.1:55437/postgres';
   const backend = path.resolve(__dirname,'../../backend');
-  execFileSync(process.execPath,['node_modules/prisma/build/index.js','db','push','--skip-generate'],
-    {cwd:backend,env:{...process.env,DATABASE_URL:url},stdio:'inherit'});
-  const sql = path.join(backend,'prisma/migrations/0008_counter_controls/migration.sql');
-  execFileSync(path.join(root,version,'bin','psql.exe'),['-h','127.0.0.1','-p','55437','-U','counter','-d','postgres','-v','ON_ERROR_STOP=1','-f',sql],
-    {env:{...process.env,PGPASSWORD:password},stdio:'inherit'});
+  const bootstrap=()=>execFileSync(process.execPath,['scripts/stage-db.cjs','init-empty'],
+    {cwd:backend,env:{...process.env,DATABASE_URL:url},stdio:'pipe',encoding:'utf8',timeout:120000});
+  try { console.log(bootstrap()); } catch(err){ console.error(err.stderr);throw err; }
+  assert.throws(bootstrap,/non-empty database/);
   const { PrismaClient } = require('../../backend/node_modules/@prisma/client');
   const { DesktopController } = require('../../backend/dist/modules/desktop/desktop.controller');
   const { CentersService } = require('../../backend/dist/modules/centers/centers.service');
@@ -140,6 +139,21 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   assert.equal(refunds.filter(x=>x.status==='fulfilled').length,1);
   assert.equal(await db.auditEvent.count({where:{action:'review.counter_payments.insert'}}),1);
 
+  const {PlatformService}=require('../../backend/dist/modules/platform/platform.service');
+  const platform = new PlatformService(db,new AuditService(db));
+  const actor={email:'admin@example.org',role:'SYSTEM_ADMIN'};
+  const pair = await controller.lease({machine:gateway.machine,version:'test'},user);
+  const device = await db.device.findFirstOrThrow({where:{venueId:venue.id}});
+  const beat = blocked=>controller.heartbeat({lease:pair,version:'test',channel:'pilot',pending:blocked?1:0,blocked},user);
+  await beat(true);
+  await platform.resolveDeviceSync(device.id,actor);
+  assert.equal((await beat(true)).retry,true);
+  assert.equal((await db.device.findUniqueOrThrow({where:{id:device.id}})).lastSyncStatus,'unresolved_error');
+  await beat(false);
+  await platform.setDeviceAccess(device.id,false,actor);
+  await assert.rejects(beat(false),/Forbidden/);
+  await platform.setDeviceAccess(device.id,true,actor);
+  assert.equal((await beat(false)).retry,false);
   const batch=Array.from({length:200},(_,i)=>({id:'center-'+i,name:'Test '+i,orgId:org.id}));
   await db.venue.createMany({data:batch});
   await db.station.createMany({data:batch.map(v=>({venueId:v.id,name:v.id}))});

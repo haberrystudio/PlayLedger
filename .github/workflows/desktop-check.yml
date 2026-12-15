@@ -2,7 +2,7 @@ name: Windows counter checks
 on:
   push:
     branches: [feature/desktop-app, feature/launch-readiness, master]
-    paths: ['desktop/**', 'backend/**', 'frontend/**', '.github/workflows/desktop-check.yml']
+    paths: ['ops/**', 'desktop/**', 'backend/**', 'frontend/**', '.github/workflows/desktop-check.yml']
 permissions:
   contents: read
 jobs:

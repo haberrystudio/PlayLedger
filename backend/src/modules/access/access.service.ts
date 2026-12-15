@@ -154,7 +154,7 @@ export class AccessService {
     const sub = org?.subscription;
     const subscriptionStatus = sub?.status ?? org?.status ?? 'unpurchased';
     // Honor platform suspension even for a previously issued center session.
-    if (subscriptionStatus === 'suspended' || org?.status === 'suspended') {
+    if (subscriptionStatus === 'suspended' || org?.status === 'suspended' || session.admin.venue?.status === 'suspended') {
       throw new ForbiddenException('Membership suspended. Contact platform support.');
     }
     const membershipActive =

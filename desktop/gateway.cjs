@@ -126,7 +126,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
   const history = () => {
     const key = current && read(account(current));
     const cache = key && read(key);
-    if (!granted(cache,true)) return [];
+    if (!granted(cache,true) || cache?.revoked) return [];
     return [...cache.queue.map(({event:{id,at,path}},i)=>({id,at,path,state:!i&&cache.blocked?'Failed':'Pending',
       reason:!i?cache.blocked||'':''})),...(cache.history||[])];
   };
@@ -219,7 +219,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
         onRelease(info.release);
       }
     }
-    if (cache.revoked) return unavailable('Reconnect for device authorization.');
+    if (cache.revoked && cache.lease) return unavailable('Reconnect for device authorization.');
     if (cache.blocked && managed) {
       status('Sync blocked · '+cache.queue.length+' pending · '+cache.blocked);
       return granted(cache,true)?json(cache.dashboard):unavailable('Administrator review required.');
@@ -261,12 +261,22 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
     }
     if (publicKey && (!granted(cache) || Date.now() - JSON.parse(cache.lease.payload).issued > 300000)) {
       const r = await cloud('desktop/lease', auth, 'POST', JSON.stringify({ machine, version })).catch(() => null);
-      if (r?.ok) cache.lease = await r.json();
+      if (r?.ok) {
+        cache.lease = await r.json();
+        delete cache.revoked;
+      } else if (managed && r?.status===403) {
+        cache.revoked=true;
+        save(key,cache);
+        save(account(auth),key);
+        status('Device access suspended · contact administrator');
+        return unavailable('Counter access suspended.');
+      }
       else if (r && r.status < 500) cache.lease = null;
     }
     save(key, cache);
     save(account(auth), key);
     current = auth;
+    if (cache.revoked) return unavailable('Reconnect for device authorization.');
     status(granted(cache) ? 'Online · synced' : 'Online only · offline license unavailable');
     return json(data);
   }
@@ -336,6 +346,10 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
       if (scope(live) !== key) {
         forget(account(auth));
         return unavailable('Center changed. Refresh first.');
+      }
+      if (managed && live.center.pcCounterId && live.center.pcCounterId!==machine) {
+        forget(account(auth));
+        return unavailable('The assigned counter changed. Reopen the center.');
       }
       if (managed && !cache.queue.length && granted(cache)) {
         cache.dashboard=live;

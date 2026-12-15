@@ -815,7 +815,9 @@ export class PlatformService {
     const venue = await this.prisma.venue.findUnique({ where: { id: input.venueId } });
     if (!venue) throw new NotFoundException('Venue not found');
 
-    const machineId = input.machineId.trim().toUpperCase();
+    const raw = input.machineId.trim();
+    const machineId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(raw)
+      ? venue.id + ':' + raw.toLowerCase() : raw.toUpperCase();
     const dup = await this.prisma.device.findUnique({ where: { machineId } });
     if (dup) throw new ConflictException('Machine ID is already enrolled.');
 

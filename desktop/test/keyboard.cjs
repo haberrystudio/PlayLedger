@@ -11,6 +11,8 @@ app.whenReady().then(async () => {
     stdin: { resolveDir:path.resolve('stage'),loader:'tsx',contents:`
       import { createRoot } from 'react-dom/client';
       import { CounterTools } from './src/app/center-admin/counter-tools';
+      window.counterStatus={watch:()=>()=>{},reconnect:()=>{},history:async()=>[
+        {id:'entry-1',at:'2026-01-01',path:'sessions/start',state:'Pending',reason:''}]};
       const calls = window.calls = [];
       const stations = [{id:'a',name:'A',stationType:'PS5',status:'ready'},
         {id:'b',name:'B',stationType:'PS5',status:'occupied',sessions:[{id:'s',status:'active'}]},
@@ -34,6 +36,9 @@ app.whenReady().then(async () => {
     await wait(60);
   };
   await wait(250);
+  await press('F7');
+  assert.ok(await js('document.querySelector("dialog[open]")?.textContent.includes("entry-1")'));
+  await press('Escape');
   await press('F1');
   assert.ok(await js('document.querySelector("dialog[open]")?.textContent.includes("Keyboard guide")'));
   await press('Escape');

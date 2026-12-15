@@ -25,18 +25,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const message =
       exception instanceof HttpException
         ? exception.getResponse()
-        : { message: (exception as Error)?.message || 'Internal server error' };
+        : { message: 'Internal server error' };
 
     if (status >= 500) {
       this.logger.error(
         JSON.stringify({
           event: 'http.error',
           status,
-          path: request.url,
+          path: request.path,
           method: request.method,
           requestId: request.requestId ?? null,
           operationId: request.operationId ?? null,
-          error: (exception as Error)?.message || String(exception),
+          errorType: (exception as Error)?.name || 'Error',
         }),
       );
     }
@@ -44,7 +44,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: request.path,
       ...(request.requestId ? { requestId: request.requestId } : {}),
       ...(request.operationId ? { operationId: request.operationId } : {}),
       ...(typeof message === 'object' ? message : { message }),

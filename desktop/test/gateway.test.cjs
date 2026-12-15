@@ -43,6 +43,7 @@ test('offline queue survives restart, scopes access and retries a lost acknowled
   assert.equal((await (await get('expenses')).json())[0].amountPaise,1500);
   assert.equal((await (await get('reports?from=2020-01-01&to=2100-01-01')).json()).expensesPaise,1500);
   online=true;
+  gateway.retry();
   await get('dashboard');
   await get('dashboard');
   await get('dashboard');

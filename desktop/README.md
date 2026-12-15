@@ -1,0 +1,51 @@
+# PlayLedger Counter for Windows
+
+This branch packages the existing Next.js game-center pages, including center staff, center owner and center admin, in Electron. The build copies the center routes, root layout, fonts, styles and shared frontend code into an isolated build directory. It excludes the super-admin route tree. The desktop bridge accepts only center API paths. The normal web build is unchanged.
+
+## Local development on Windows
+
+Use Node 24 LTS and CMD in the repository root. You need the existing backend development environment (including a development DATABASE_URL) and a game-center account with a current subscription. The desktop additions use existing tables. Check for pending migrations against the development database before starting the backend. Do not give customers a database URL.
+
+First setup
+
+```bat
+cd backend
+npm ci
+npm run build
+cd ..\desktop
+npm install
+npm run keys
+npm test
+npm run api:dev
+```
+
+Leave that window running. In another CMD window, from the repository root
+
+```bat
+cd desktop
+npm run dev
+```
+
+The initial build installs the frontend lockfile and builds Next.js, so internet is required. A native window opens. For subsequent launches use `npm start`. Rebuild with `npm run dev` after frontend or shared counter logic changes. No separate frontend server is needed. The API defaults to port 5000. Change the api origin in desktop/config.json if needed.
+
+Generate keys only once. The development private signing key goes to %USERPROFILE%\playledger-counter.env. The local API script loads it. The desktop config gets only the public key. Keep the private file outside source control and application packages. If a previous online-only build generated a placeholder config, preserve any custom settings and rename the placeholder before first key generation. Never replace signing keys while unsynced work exists.
+
+## Counter operation
+
+1. Log in online and open a center. Check the title for Online · synced. The Counter menu shows the device ID. An existing designated counter ID must match to allow offline use. Each venue has its own device record.
+2. The encrypted SQLite snapshot and queue use the local Windows user's secure storage. The license is signed by the API, scoped to operator, venue and machine, and lasts at most seven days or until renewal, whichever is earlier. A valid local sign-in cookie is also required. A newly signed-in user needs an online session. Revocation is detected on reconnect. Current sessions can resume or stop for up to 24 hours after license expiry if the local session remains available.
+3. For a test, stop the development API while keeping Electron open. Start a ready walk-in station, pause, resume, extend, stop, record cash and print with Ctrl+P or the receipt controls. Try a stock adjustment and cash expense. Check the pending count. Offline financial reports are partial estimates from the latest dashboard (up to 60 previous bills), cached expenses and local activity.
+4. Restart the API and use Ctrl+R. Sync also polls every 30 seconds while a center is open. Confirm exactly one session, bill, cash payment, stock movement and expense online. Retry after a simulated lost response and verify there is no duplicate. Verify suspension, logout, staff permissions and center changes separately.
+5. A conflict stops ordered replay. Review the first rejected action against the cloud records, correct the underlying conflict where possible and refresh. There is no automatic overwrite or discard. Some conflicts require developer reconciliation. Keep the original machine and user profile until all entries are confirmed. Sign back in as the same user at the same venue to resume pending work.
+
+Registration, subscription checkout, UPI and card verification, bookings with deposits, open item bills, group billing, transfers, refunds, product catalog edits, cross-center reports and administration require the API. Cash settlement offline covers a full unpaid slip. A lost response to an online write must be checked online before retry. Online operation uses the existing REST API. There is no persistent WebSocket connection.
+
+## Packaging
+
+Run `npm run dist` under desktop to produce an x64 NSIS installer in desktop/dist. Development defaults target localhost. For a client build configure a deployed HTTPS API origin and the matching public key in config.json. Set DESKTOP_SIGNING_KEY on the server to the base64 of a PEM Ed25519 PKCS8 key. Configure an HTTPS generic update feed in the updates field and publish the versioned installer, blockmap and latest.yml from a signed release build. Blank updates disables update checks. Use a Windows signing certificate for distribution and test on a clean machine. The branch workflow tests an unsigned development build without production credentials.
+
+## Implementation
+
+Electron starts the bundled local Next.js server in a utility process. A random per-launch secret separates the loopback window and API bridge from other callers. The renderer has no Node access. The main process owns the SQLite store and API connection. There is no separate NestJS installation at a customer counter.
+
+The shared counter module runs in both the local process and the cloud API. The server reconstructs each operation from authenticated, venue-scoped records, checks permissions and compares the expected state before writing. A serializable transaction persists the business changes and idempotency record together. Payment calculations use the same player-price parser and segment calculator as the website.

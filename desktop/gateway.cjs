@@ -98,7 +98,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   const forget = key => db.prepare('DELETE FROM records WHERE k=?').run(key);
   const machine = read('machine') || randomUUID();
   save('machine', machine);
-  let current, chain = Promise.resolve(), nextPoll = 0;
+  let current, chain = Promise.resolve(), nextPoll = 0, retryAt = 0;
   const serial = fn => {
     const result = chain.then(fn);
     chain = result.catch(() => {});
@@ -143,6 +143,11 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   async function refresh(auth, data) {
     const key = scope(data);
     const cache = read(key) || { queue: [] };
+    if (data.center.status === 'suspended' || (data.center.pcCounterId && data.center.pcCounterId !== machine)) {
+      forget(account(auth));
+      status('Offline mode disabled for this counter');
+      return json(data);
+    }
     if (cache.queue.length) {
       let blocked;
       try { blocked = await flush(auth, key, cache); }
@@ -210,12 +215,13 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     if (!auth) return cloud(path, auth, method, body);
     const key = read(account(auth));
     const cache = key && read(key);
+    if (cache && Date.now() < retryAt) return offline(auth,path,method,body);
     if (method === 'GET' && path !== 'dashboard' && cache?.queue.length) return offline(auth,path,method);
     if (method !== 'GET' && cache) {
       // Probe first. Never locally duplicate an online write that timed out.
       let probe;
       try { probe = await cloud('dashboard', auth); }
-      catch { return offline(auth, path, method, body); }
+      catch { retryAt = Date.now() + 5000; return offline(auth, path, method, body); }
       if (!probe.ok) {
         if ([401,403].includes(probe.status)) forget(account(auth));
         return probe;
@@ -229,7 +235,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     let res;
     try { res = await cloud(path, auth, method, body, operation); }
     catch {
-      if (method === 'GET') return offline(auth, path, method);
+      if (method === 'GET') { retryAt = Date.now() + 5000; return offline(auth, path, method); }
       return unavailable('Could not confirm this action. Refresh before retrying.');
     }
     if (res.status === 401 || (path === 'dashboard' && res.status === 403)) {
@@ -248,11 +254,12 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   }
   const poll = setInterval(() => {
     if (!current || Date.now() < nextPoll) return;
+    retryAt = 0;
     nextPoll = Date.now() + 30000;
     serial(async () => {
       if (current) await request('dashboard', current, 'GET');
     }).catch(() => status('Check connection · sync pending'));
   }, 5000);
-  return { run: (...args) => serial(() => request(...args)), close: () => { clearInterval(poll); db.close(); } };
+  return { machine, retry: () => { retryAt = 0; nextPoll = 0; }, run: (...args) => serial(() => request(...args)), close: () => { clearInterval(poll); db.close(); } };
 }
 module.exports = { createGateway, project, localReport };

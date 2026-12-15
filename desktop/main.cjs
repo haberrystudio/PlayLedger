@@ -85,8 +85,8 @@ async function main() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Counter',submenu:[
       {label:'Print',accelerator:'Ctrl+P',click:()=>win.webContents.print({printBackground:true})},
-      {label:'Refresh and sync',accelerator:'Ctrl+R',click:()=>win.reload()},
-      {label:'Connection status',click:()=>dialog.showMessageBox(win,{message:activity})},
+      {label:'Refresh and sync',accelerator:'Ctrl+R',click:()=>{gateway.retry();win.reload();}},
+      {label:'Connection status',click:()=>dialog.showMessageBox(win,{message:activity,detail:'Counter ID: ' + gateway.machine})},
       {type:'separator'},{role:'quit'}]},
     {role:'editMenu'}, {label:'View',submenu:[{role:'resetZoom'},{role:'zoomIn'},{role:'zoomOut'},{role:'togglefullscreen'}]}
   ]));

@@ -24,6 +24,8 @@ export class DesktopController {
     const key = signingKey();
     if (!uuid.test(body?.machine)) throw new BadRequestException();
     const venueId = user.venueId;
+    if (user.venue.status === 'suspended' || (user.venue.pcCounterId && user.venue.pcCounterId !== body.machine))
+      throw new ForbiddenException('Offline counter is not authorized for this center');
     const sub = await this.db.subscription.findUnique({ where: { orgId: user.orgId } });
     if (!sub || !['active', 'trial'].includes(sub.status)) throw new ForbiddenException();
     const issued = Date.now();
@@ -66,6 +68,8 @@ export class DesktopController {
       try { permission = classify(e.path); } catch { throw new BadRequestException(); }
       const [, id, productId] = e.path.split('/');
       const center = await tx.venue.findUniqueOrThrow({ where: { id: venueId } });
+      if (center.status === 'suspended' || (center.pcCounterId && center.pcCounterId !== grant.machine))
+        throw new ForbiddenException('Counter authorization has changed');
       const stationId = String(e.body.stationId ?? '');
       const session = permission === 'session:operate' ? await tx.session.findFirst({
         where: { venueId, ...(id === 'start' ? { stationId, status: { in: ['active','paused'] } } : { id }) },
@@ -87,6 +91,8 @@ export class DesktopController {
         throw new ConflictException((error as Error).message);
       }
       if (JSON.stringify(change.before ?? null) !== e.before) throw new ConflictException('Counter state changed. Review this item.');
+      if (change.start && await tx.session.findFirst({ where: { venueId, stationId, startedAt: { gte: new Date(e.at) } } }))
+        throw new ConflictException('Another session was recorded for this station. Review before continuing.');
       if (change.start) await tx.session.create({ data: change.start });
       if (change.patch) await tx.session.update({ where: { id, venueId }, data: change.patch });
       if (change.status) await tx.station.update({ where: { id: station!.id, venueId }, data: { status: change.status } });

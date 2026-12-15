@@ -11,8 +11,9 @@
     "prepare:ui": "node build.cjs",
     "dev": "npm run prepare:ui && electron .",
     "start": "electron .",
-    "test": "node --test test/counter.test.cjs test/gateway.test.cjs test/postgres.test.cjs",
+    "test": "node --test test/counter.test.cjs test/gateway.test.cjs test/postgres.test.cjs test/resilience.test.cjs",
     "test:keyboard": "electron test/keyboard.cjs",
+    "release": "npm run prepare:ui && npm run test:keyboard && electron-builder --win nsis --x64 -c.forceCodeSigning=true",
     "dist": "npm run prepare:ui && npm run test:keyboard && electron-builder --win nsis --x64",
     "pretest": "esbuild ../backend/src/modules/desktop/counter.ts --bundle --platform=node --outfile=counter.cjs",
     "api:dev": "node api-dev.cjs"
@@ -31,6 +32,7 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "runtime.cjs",
       "gateway.cjs",
       "counter.cjs",
       "config.json",

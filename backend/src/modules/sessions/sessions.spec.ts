@@ -279,6 +279,7 @@ describe('Sessions, Billing Idempotency, Transfers & Center Isolation (Unit)', (
           },
           shift: {
             update: jest.fn(async ({ data }: any) => {
+              if (data.status === 'closed') return Object.assign(shiftDb, data);
               if (data.expectedCashPaise?.increment) {
                 shiftDb.expectedCashPaise += data.expectedCashPaise.increment;
               }

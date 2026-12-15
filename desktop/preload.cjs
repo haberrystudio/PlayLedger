@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('counterStatus', {
     ipcRenderer.send('counter:watch');
     return () => { ipcRenderer.removeListener('counter:status', update); };
   },
+  print() { ipcRenderer.send('counter:print'); },
   history() { return ipcRenderer.invoke('counter:history'); },
   reconnect() { ipcRenderer.send('counter:reconnect'); },
 });

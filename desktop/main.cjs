@@ -3,6 +3,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { setTimeout: sleep } = require('node:timers/promises');
+const {printReceipt,updates}=require('./runtime.cjs');
 const config = require('./config.json');
 const { createGateway } = require('./gateway.cjs');
 const bind = server => new Promise((resolve,reject) => {
@@ -25,10 +26,12 @@ function checkedOrigin(value) {
   return url.origin;
 }
 async function main() {
+  let offerRelease = ()=>{};
+  const print = ()=>printReceipt(win.webContents,message=>dialog.showMessageBox(win,{type:'warning',message}));
   const api = checkedOrigin(config.api);
   const secret = randomBytes(32).toString('hex');
   gateway = createGateway({ file:path.join(app.getPath('userData'),'counter.sqlite'),
-    api, publicKey:config.publicKey, version:app.getVersion(),managed:true,channel:config.channel, safeStorage:require('electron').safeStorage, status });
+    api, publicKey:config.publicKey, version:app.getVersion(),managed:true,channel:config.channel,onRelease:r=>offerRelease(r), safeStorage:require('electron').safeStorage, status });
   bridge = http.createServer(async (req,res) => {
     if (req.headers['x-counter-bridge'] !== secret || !req.url.startsWith('/v1/center-admin/')) {
       res.writeHead(403).end(); return;
@@ -78,6 +81,7 @@ async function main() {
     webPreferences:{session:browser,preload:path.join(__dirname,'preload.cjs'), sandbox:true, contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!app.isPackaged}});
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
     event.senderFrame.url.startsWith(origin + '/center-admin');
+  ipcMain.on('counter:print',event=>{if(allowed(event))void print();});
   ipcMain.handle('counter:history',event=>allowed(event)?gateway.history():[]);
   ipcMain.on('counter:watch', event => {
     if (allowed(event)) event.reply('counter:status',activity);
@@ -96,7 +100,7 @@ async function main() {
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Counter',submenu:[
-      {label:'Print',accelerator:'Ctrl+P',click:()=>win.webContents.print({printBackground:true})},
+      {label:'Print',accelerator:'Ctrl+P',click:print},
       {label:'Refresh and sync',accelerator:'Ctrl+R',click:()=>{gateway.retry();win.reload();}},
       {label:'Connection status',click:()=>dialog.showMessageBox(win,{message:activity,detail:'Counter ID: ' + gateway.machine})},
       {type:'separator'},{role:'quit'}]},
@@ -113,17 +117,12 @@ async function main() {
   await win.loadURL(origin+'/center-admin');
   win.show();
   status(activity);
-  if (app.isPackaged && config.updates && new URL(config.updates).protocol === 'https:') {
-    const {autoUpdater} = require('electron-updater');
-    autoUpdater.autoInstallOnAppQuit = false;
-    autoUpdater.setFeedURL({provider:'generic',url:config.updates});
-    autoUpdater.on('error',()=>console.warn('Update check unavailable'));
-    autoUpdater.on('update-downloaded',async () => {
-      const choice = await dialog.showMessageBox(win,{message:'Update downloaded. Restart after syncing all counters?',
-        buttons:['Later','Install and restart'],defaultId:0,cancelId:0});
-      if (choice.response === 1) autoUpdater.quitAndInstall();
-    });
-    autoUpdater.checkForUpdates().catch(()=>{});
+  if (app.isPackaged && config.updates && config.signerSha256) {
+    offerRelease=updates(require('electron-updater').autoUpdater,config,app.getVersion(),
+      ()=>gateway.hasPending() || !activity.startsWith('Online · synced'),
+      async target=>(await dialog.showMessageBox(win,{message:'Install approved version '+target+' and restart?',
+        buttons:['Later','Install and restart'],defaultId:0,cancelId:0})).response===1,
+      message=>console.warn(message));
   }
 }
 app.on('before-quit',()=>{quitting=true;});

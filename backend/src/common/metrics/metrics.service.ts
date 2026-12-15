@@ -13,6 +13,19 @@ export class MetricsService {
   private readonly routes = new Map<string, RouteLatencyStats>();
   private failedPaymentReconciliations = 0;
 
+  private readonly sink = process.env.PLAYLEDGER_METRICS_URL;
+  private readonly timer = this.sink?.startsWith('https://') ? setInterval(()=>void this.publish(),30000).unref() : undefined;
+  onModuleDestroy() { if(this.timer) clearInterval(this.timer); }
+  private async publish() {
+    try {
+      const res=await fetch(this.sink!,{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+        headers:{'content-type':'application/json',...(process.env.PLAYLEDGER_METRICS_TOKEN ?
+          {authorization:'Bearer '+process.env.PLAYLEDGER_METRICS_TOKEN}:{})},
+        body:JSON.stringify({instance:process.env.HOSTNAME||'api',at:new Date(),...this.getSnapshot()})});
+      if(!res.ok) throw Error();
+    } catch { console.warn('Metrics collector unavailable'); }
+  }
+
   recordHttpRequest(routeKey: string, durationMs: number, statusCode: number) {
     let entry = this.routes.get(routeKey);
     if (!entry) {

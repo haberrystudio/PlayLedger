@@ -64,6 +64,8 @@ for (const staff of [false,true]) {
     throw Error('Update counter integration for ' + file);
   write(file,result);
 }
+const slip = center+'components/billing-slip-modal.tsx';
+write(slip,read(slip).replace('window.print()', 'window.counterStatus?.print()'));
 const finance = 'src/app/center-admin/components/finance-panel.tsx';
 write(finance,read(finance).replace('<PageHead title="Money"', `{report?.offline && <p role="status" className="text-orange-400">Offline estimate for this center only. Based on cached bills and expenses plus local activity. Reconnect before closing accounts.</p>}
       <PageHead title="Money"`));

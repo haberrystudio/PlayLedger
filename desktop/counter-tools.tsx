@@ -25,6 +25,7 @@ declare global {
   interface Window {
     counterStatus?: {
       watch: (listener: (message: string) => void) => () => void;
+      print: () => void;
       history: () => Promise<{id:string;path:string;at:string;state:string;reason:string}[]>;
       reconnect: () => void;
     };

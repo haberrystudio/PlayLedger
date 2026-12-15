@@ -1,3 +1,5 @@
+import { ForbiddenException, ConflictException } from '@nestjs/common';
+import { balance, posting } from './ledger';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { resolveMaxCentersEntitlement } from '../access/access.service';
@@ -121,8 +123,8 @@ export class SubscriptionsService {
     return [MEMBERSHIP_PLANS.single, MEMBERSHIP_PLANS.owner];
   }
 
-  async getPlatformSubscriptions() {
-    return this.prisma.subscription.findMany({
+  async getPlatformSubscriptions(actor?: { role: string }) {
+    const accounts = await this.prisma.subscription.findMany({
       include: {
         organization: {
           select: { name: true, slug: true, contactEmail: true, status: true },
@@ -130,6 +132,103 @@ export class SubscriptionsService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    if (!actor || !['SYSTEM_ADMIN', 'BILLING_OPS'].includes(actor.role)) return accounts;
+    const totals = await this.prisma.$queryRaw<Array<{
+      id: string; due: number; received: number; offers: number;
+    }>>`
+      SELECT e."subscriptionId" AS id,
+        sum(CASE WHEN e.kind = 'charge' THEN e.amount ELSE -e.amount END)::float8 AS due,
+        sum(CASE WHEN e.kind = 'payment' THEN e.amount ELSE 0 END)::float8 AS received,
+        sum(CASE WHEN e.kind = 'offer' THEN e.amount ELSE 0 END)::float8 AS offers
+      FROM membership_entries e
+      WHERE e.kind <> 'reverse' AND NOT EXISTS (
+        SELECT 1 FROM membership_entries r WHERE r.target = e.id
+      )
+      GROUP BY e."subscriptionId"
+    `;
+    const byId = new Map(totals.map(row => [row.id, row]));
+    return accounts.map(account => ({
+      ...account, billing: byId.get(account.id) ?? { due: 0, received: 0, offers: 0 },
+    }));
+  }
+
+  private authorize(actor: { role: string }) {
+    if (!['SYSTEM_ADMIN', 'BILLING_OPS'].includes(actor.role)) throw new ForbiddenException();
+  }
+
+  async ledger(id: string, actor: { role: string }) {
+    this.authorize(actor);
+    const sub = await this.prisma.subscription.findUnique({ where: { id } });
+    if (!sub) throw new NotFoundException();
+    const [entries, events] = await Promise.all([
+      this.prisma.membershipEntry.findMany({
+        where: { subscriptionId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }),
+      this.prisma.auditEvent.findMany({
+        where: { orgId: sub.orgId, action: { in: [
+          'center_admin.membership_purchased', 'center_admin.membership_payment_failed',
+          'subscription.renew', 'subscription.logout', 'subscription.status_change',
+        ] } },
+        orderBy: { createdAt: 'desc' }, take: 50,
+        select: { id: true, details: true, createdAt: true, actorEmail: true, reason: true },
+      }),
+    ]);
+    return { entries, events, due: balance(entries), sub };
+  }
+
+  async post(id: string, input: Record<string, unknown>, actor: { role: string; email: string }) {
+    this.authorize(actor);
+    const reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
+    const requestId = input?.requestId;
+    if (reason.length < 4 || reason.length > 250 || typeof requestId !== 'string' ||
+        !/^[a-f0-9-]{36}$/i.test(requestId)) {
+      throw new BadRequestException('Supply a reason (4–250 characters) and request ID.');
+    }
+    try {
+      await this.prisma.$transaction(async tx => {
+        await tx.$queryRaw`SELECT id FROM subscriptions WHERE id = ${id} FOR UPDATE`;
+        const sub = await tx.subscription.findUnique({ where: { id } });
+        if (!sub) throw new NotFoundException();
+        const entries = await tx.membershipEntry.findMany({ where: { subscriptionId: id } });
+        if (entries.some(e => e.requestId === requestId)) return;
+        if (entries.length !== input.version || sub.updatedAt.toISOString() !== input.updatedAt) {
+          throw new ConflictException('Account changed. Refresh before continuing.');
+        }
+        let details: string;
+        if (input.kind === 'renew') {
+          const date = String(input.date);
+          const renewsAt = new Date(date + 'T00:00:00+05:30');
+          if (!/^20\d\d-\d\d-\d\d$/.test(date) || !(renewsAt.getTime() > Date.now()) ||
+              new Date(renewsAt.getTime() + 19800000).toISOString().slice(0, 10) !== date) {
+            throw new BadRequestException('Choose a future renewal date.');
+          }
+          await tx.subscription.update({ where: { id }, data: { renewsAt } });
+          details = 'Renewal moved from ' + sub.renewsAt.toISOString() + ' to ' + date + ' IST';
+        } else if (input.kind === 'logout') {
+          if (actor.role !== 'SYSTEM_ADMIN') throw new ForbiddenException();
+          const result = await tx.centerSession.deleteMany({ where: { admin: { orgId: sub.orgId } } });
+          details = 'Revoked ' + result.count + ' center sign-ins';
+        } else {
+          const entry = posting(entries, input);
+          const saved = await tx.membershipEntry.create({ data: {
+            ...entry, subscriptionId: id, actor: actor.email, reason, requestId,
+          } });
+          details = saved.kind + ' INR ' + (saved.amount / 100).toFixed(2) + ' • ' + saved.id +
+            (saved.target ? ' against ' + saved.target : '');
+        }
+        await tx.auditEvent.create({ data: {
+          orgId: sub.orgId, actorEmail: actor.email, actorRole: actor.role, requestId,
+          action: 'subscription.' + String(input.kind), entityType: 'Subscription', entityId: id,
+          details, reason,
+        } });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException('Receipt or request already recorded. Refresh the ledger.');
+      }
+      throw error;
+    }
+    return this.ledger(id, actor);
   }
 
   async setSubscriptionStatus(
@@ -137,6 +236,7 @@ export class SubscriptionsService {
     status: string,
     actor: { email: string; role: string },
   ) {
+    this.authorize(actor);
     if (!['active', 'suspended', 'trial'].includes(status)) {
       throw new BadRequestException('Invalid status');
     }
@@ -170,6 +270,7 @@ export class SubscriptionsService {
     body: unknown,
     actor: { email: string; role: string },
   ) {
+    this.authorize(actor);
     const existing = await this.prisma.subscription.findUnique({
       where: { id },
       include: { organization: true },

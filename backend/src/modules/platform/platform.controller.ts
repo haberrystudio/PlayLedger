@@ -1,5 +1,9 @@
 import {
   Body,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+  Injectable,
   Controller,
   Get,
   Header,
@@ -15,8 +19,21 @@ import { PlatformAuthGuard } from '../access/guards/access.guard';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { PlatformService } from './platform.service';
 
+@Injectable()
+class PlatformWriteGuard implements CanActivate {
+  canActivate(context: ExecutionContext) {
+    const { method, platformPrincipal } = context.switchToHttp().getRequest<{
+      method: string; platformPrincipal: PlatformPrincipal;
+    }>();
+    if (['GET', 'HEAD'].includes(method) || platformPrincipal.role === 'SYSTEM_ADMIN') return true;
+    if (platformPrincipal.role === 'SUPPORT_L2' &&
+        ['resolveDeviceSync', 'replayOutboxEvent'].includes(context.getHandler().name)) return true;
+    throw new ForbiddenException('System administrator access required.');
+  }
+}
+
 @Controller('v1/super-admin')
-@UseGuards(PlatformAuthGuard)
+@UseGuards(PlatformAuthGuard, PlatformWriteGuard)
 export class PlatformController {
   constructor(
     private readonly platform: PlatformService,

@@ -692,3 +692,21 @@ model Release {
 
   @@map("releases")
 }
+
+
+// Append-only super-admin receivables. Amounts are integer paise.
+model MembershipEntry {
+  id             String   @id @default(uuid())
+  subscriptionId String
+  requestId      String   @unique
+  kind           String
+  amount         Int
+  reference      String?  @unique
+  target         String?  @unique
+  reason         String
+  actor          String
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([subscriptionId, createdAt])
+  @@map("membership_entries")
+}

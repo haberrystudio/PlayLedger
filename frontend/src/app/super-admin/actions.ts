@@ -1,5 +1,6 @@
 "use server";
 
+import { authJsonHeaders, extractApiError, superAdminRequest } from "@/services/http/api-client";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -180,4 +181,17 @@ export async function toggleReleasePauseAction(id: string) {
   const res = await toggleReleasePause(await requireToken(), id);
   revalidatePath("/super-admin");
   return res;
+}
+
+
+export async function membershipLedger(id: string, change?: Record<string, unknown>) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Invalid account");
+  const response = await superAdminRequest("subscriptions/" + id + "/ledger", {
+    method: change ? "POST" : "GET",
+    headers: authJsonHeaders(await requireToken()),
+    body: change ? JSON.stringify(change) : undefined,
+  });
+  if (!response.ok) return { error: await extractApiError(response, "Could not load ledger") };
+  if (change) revalidatePath("/super-admin");
+  return { data: await response.json() };
 }

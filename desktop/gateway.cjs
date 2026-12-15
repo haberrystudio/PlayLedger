@@ -42,6 +42,50 @@ function project(cache, e) {
   return c.result;
 }
 
+function localReport(cache, path) {
+  const d = cache.dashboard;
+  const q = new URLSearchParams(path.slice('reports?'.length));
+  if (!d.admin.permissions.includes('reports:center_view') ||
+      (q.get('venueId') && q.get('venueId') !== d.center.id && q.get('venueId') !== 'all')) return null;
+  const from = Date.parse(q.get('from')), to = Date.parse(q.get('to'));
+  const within = stamp => Date.parse(stamp) >= from && Date.parse(stamp) <= to;
+  const report = { offline:true, totalSalesPaise:0, playSalesPaise:0, shopSalesPaise:0, methodBreakdown:{},
+    grossCollectionsPaise:0, refundsPaise:0, unpaidBalancePaise:0, expensesPaise:0,
+    cashDifferencePaise:0, cashOuts:[], cashOutTotalPaise:0, previousNetCollectionsPaise:0 };
+  const daily = new Map(), games = new Map();
+  function day(stamp) {
+    const date = new Date(Date.parse(stamp) + 19800000).toISOString().slice(0,10);
+    if (!daily.has(date)) daily.set(date,{date,salesPaise:0,collectedPaise:0});
+    return daily.get(date);
+  }
+  for (const bill of d.billingSlips) {
+    const stamp = bill.saleDate || bill.issuedAt;
+    if (within(stamp)) {
+      report.totalSalesPaise += bill.totalPaise;
+      report.unpaidBalancePaise += Math.max(0,bill.totalPaise - bill.paidPaise);
+      report[bill.billType === 'shop' ? 'shopSalesPaise' : 'playSalesPaise'] += bill.totalPaise;
+      day(stamp).salesPaise += bill.totalPaise;
+      const type = bill.stationType;
+      if (!games.has(type)) games.set(type,{stationType:type,bills:0,salesPaise:0});
+      games.get(type).bills++;
+      games.get(type).salesPaise += bill.totalPaise;
+    }
+    for (const p of bill.payments || []) {
+      if (!within(p.collectedAt)) continue;
+      const n = Math.abs(p.amountPaise);
+      report[p.isRefund ? 'refundsPaise' : 'grossCollectionsPaise'] += n;
+      const signed = p.isRefund ? -n : n;
+      day(p.collectedAt).collectedPaise += signed;
+      report.methodBreakdown[p.paymentMethod] = (report.methodBreakdown[p.paymentMethod] || 0) + signed;
+    }
+  }
+  for (const e of cache.expenses || []) if (within(e.spentOn)) report.expensesPaise += e.amountPaise;
+  report.netCollectionsPaise = report.grossCollectionsPaise - report.refundsPaise;
+  report.daily = [...daily.values()].sort((a,b)=>a.date.localeCompare(b.date));
+  report.byGame = [...games.values()];
+  return report;
+}
+
 function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   if (!safeStorage.isEncryptionAvailable()) throw Error('Windows secure storage unavailable');
   const db = new DatabaseSync(file);
@@ -110,6 +154,10 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
       if (scope(data) !== key) return unavailable('Center changed. Reload.');
     }
     cache.dashboard = data;
+    if (cache.expenses === undefined && data.admin.permissions.includes('shift:operate')) {
+      const expenses = await cloud('expenses', auth).catch(() => null);
+      if (expenses?.ok) cache.expenses = await expenses.json();
+    }
     if (publicKey && (!granted(cache) || Date.now() - JSON.parse(cache.lease.payload).issued > 300000)) {
       const r = await cloud('desktop/lease', auth, 'POST', JSON.stringify({ machine, version })).catch(() => null);
       if (r?.ok) cache.lease = await r.json();
@@ -132,9 +180,12 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     if (method === 'GET') {
       if (path === 'dashboard') return json(cache.dashboard);
       if (path === 'expenses' && cache.expenses) return json(cache.expenses);
-      if (path.startsWith('reports?') && cache.reports?.[path]) {
-        status('Offline · saved report · ' + cache.queue.length + ' pending');
-        return json(cache.reports[path]);
+      if (path.startsWith('reports?')) {
+        const report = localReport(cache, path);
+        if (report) {
+          status('Offline · partial report for this center only');
+          return json(report);
+        }
       }
       return unavailable('This view requires a connection.');
     }
@@ -189,10 +240,8 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     if (!res.ok) return res;
     if (path === 'dashboard') return refresh(auth, await res.json());
     if (path.endsWith('/switch')) { forget(account(auth)); current = undefined; }
-    if (cache && method === 'GET' && (path === 'expenses' || path.startsWith('reports?'))) {
-      const data = await res.clone().json();
-      if (path === 'expenses') cache.expenses = data;
-      else cache.reports = Object.fromEntries([...Object.entries(cache.reports || {}), [path, data]].slice(-12));
+    if (cache && method === 'GET' && path === 'expenses') {
+      cache.expenses = await res.clone().json();
       save(key, cache);
     }
     return res;
@@ -206,4 +255,4 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   }, 5000);
   return { run: (...args) => serial(() => request(...args)), close: () => { clearInterval(poll); db.close(); } };
 }
-module.exports = { createGateway, project };
+module.exports = { createGateway, project, localReport };

@@ -11,9 +11,10 @@
     "prepare:ui": "node build.cjs",
     "dev": "npm run prepare:ui && electron .",
     "start": "electron .",
-    "test": "node --test test/*.test.cjs",
+    "test": "node --test test/counter.test.cjs test/gateway.test.cjs",
     "dist": "npm run prepare:ui && electron-builder --win nsis --x64",
-    "pretest": "esbuild ../backend/src/modules/desktop/counter.ts --bundle --platform=node --outfile=counter.cjs"
+    "pretest": "esbuild ../backend/src/modules/desktop/counter.ts --bundle --platform=node --outfile=counter.cjs",
+    "api:dev": "node api-dev.cjs"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"

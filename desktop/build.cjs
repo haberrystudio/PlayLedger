@@ -39,6 +39,9 @@ const adapted = client.replace('...options,',`...options,
 if (adapted === client) throw Error('Center API client changed');
 write('src/services/http/api-client.ts', adapted);
 write('src/app/center-admin/actions.ts',read('src/app/center-admin/actions.ts').replaceAll('secure: process.env.NODE_ENV === "production"', 'secure: false'));
+const finance = 'src/app/center-admin/components/finance-panel.tsx';
+write(finance,read(finance).replace('<PageHead title="Money"', `{report?.offline && <p role="status" className="text-orange-400">Offline estimate for this center only. Based on cached bills and expenses plus local activity. Reconnect before closing accounts.</p>}
+      <PageHead title="Money"`));
 const env = {...process.env, NEXT_TELEMETRY_DISABLED:'1'};
 delete env.DESKTOP_SIGNING_KEY;
 for (const args of [['ci'],['run','build']]) execFileSync(process.execPath,[process.env.npm_execpath,...args],{cwd:stage,env,stdio:'inherit'});

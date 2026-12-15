@@ -12,6 +12,16 @@ function project(cache, e) {
   const session = station?.sessions[0];
   const product = d.products.find(p => p.id === productId);
   const bill = d.billingSlips.find(b => b.id === id);
+  // The Bills screen submits tenders, the slip dialog submits a payment method.
+  // Normalize only a single, exact cash tender to the signed replay format.
+  if (/^bills\/[\w-]+\/payments$/.test(e.path)) {
+    const payments = e.body.payments;
+    if (!bill || !Array.isArray(payments) || payments.length !== 1 ||
+        payments[0]?.method !== 'cash' || payments[0].amountPaise !== bill.totalPaise)
+      throw Error('Offline, collect the full balance in cash only.');
+    e.path = 'slips/' + id + '/settle';
+    e.body = { paymentMethod: 'cash' };
+  }
   const c = decide(e, { center: d.center, admin: d.admin, station, session, product, bill, shiftId: d.openShift?.id });
   e.before = JSON.stringify(c.before ?? null);
   if (c.status) {
@@ -34,6 +44,9 @@ function project(cache, e) {
   if (c.payment) {
     Object.assign(bill, c.settlement);
     (bill.payments ||= []).push(c.payment);
+    for (const s of d.recentSessions || []) {
+      if (s.billingSlip?.id === bill.id) s.billingSlip = bill;
+    }
     d.kpis.todayRevenueInr += bill.totalInr;
   }
   d.kpis.unpaidSlipsCount = d.billingSlips.filter(b => b.paymentStatus !== 'paid').length;
@@ -98,6 +111,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   const forget = key => db.prepare('DELETE FROM records WHERE k=?').run(key);
   const machine = read('machine') || randomUUID();
   save('machine', machine);
+  let closed = false, polling = false, blockedKey;
   let current, chain = Promise.resolve(), nextPoll = 0, retryAt = 0;
   const serial = fn => {
     const result = chain.then(fn);
@@ -121,20 +135,28 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     const headers = { 'content-type': 'application/json' };
     if (auth) headers.authorization = auth;
     if (operation) headers['x-operation-id'] = operation;
-    return fetch(url, { method, headers, body, signal: AbortSignal.timeout(method === 'GET' ? 3500 : 12000), redirect: 'error' });
+    return fetch(url, { method, headers, body, signal: AbortSignal.timeout(method === 'GET' ? 3500 : path === 'desktop/sync' ? 6000 : 12000), redirect: 'error' });
   }
   async function flush(auth, key, cache) {
     // One durable checkpoint per acknowledged operation. A lost response retries the same event UUID.
-    while (cache.queue.length) {
+    // Yield between events so a long queue cannot starve a foreground request.
+    if (cache.queue.length) {
+      status('Syncing · ' + cache.queue.length + ' pending');
       const item = cache.queue[0];
       const res = await cloud('desktop/sync', auth, 'POST', JSON.stringify(item));
       if (!res.ok) {
-        if (res.status === 401 || res.status === 403) forget(account(auth));
+        if (res.status >= 500 || res.status === 408 || res.status === 429) throw Error('Try later');
+        blockedKey = key;
+        if (res.status === 401 || res.status === 403) {
+          forget(account(auth));
+          current = undefined;
+        }
         const reason = (await res.json().catch(() => ({}))).message || 'Review required';
         status('Sync blocked · ' + cache.queue.length + ' pending · ' + reason);
         return res.status;
       }
       if ((await res.json()).id !== item.event.id) throw Error('Invalid acknowledgment');
+      blockedKey = undefined;
       cache.queue.shift();
       save(key, cache);
     }
@@ -144,20 +166,41 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     const key = scope(data);
     const cache = read(key) || { queue: [] };
     if (data.center.status === 'suspended' || (data.center.pcCounterId && data.center.pcCounterId !== machine)) {
+      current = undefined;
       forget(account(auth));
       status('Offline mode disabled for this counter');
       return json(data);
     }
+    current = auth;
     if (cache.queue.length) {
+      // A new login can resume the queue only after the server confirms its scope.
+      save(account(auth), key);
       let blocked;
       try { blocked = await flush(auth, key, cache); }
-      catch { return offline(auth, 'dashboard', 'GET'); }
+      catch { return disconnected(auth, 'dashboard', 'GET'); }
       if (blocked) return [401,403].includes(blocked) ? json({ message: 'Sign in again' }, blocked) : granted(cache,true) ? json(cache.dashboard) : unavailable('Sync needs review');
-      const fresh = await cloud('dashboard', auth);
-      if (!fresh.ok) return fresh;
-      data = await fresh.json();
+      if (cache.queue.length) {
+        status('Syncing · ' + cache.queue.length + ' pending');
+        nextPoll = 0;
+        setImmediate(tick);
+        return granted(cache,true) ? json(cache.dashboard) : unavailable('Syncing saved activity. Please wait.');
+      }
+      try {
+        const fresh = await cloud('dashboard', auth);
+        if (fresh.status >= 500) throw Error('Dashboard unavailable');
+        if (!fresh.ok) {
+          if ([401,403].includes(fresh.status)) {
+            forget(account(auth));
+            current = undefined;
+            status('Access expired');
+          }
+          return fresh;
+        }
+        data = await fresh.json();
+      } catch { return disconnected(auth, 'dashboard', 'GET'); }
       if (scope(data) !== key) return unavailable('Center changed. Reload.');
     }
+    retryAt = 0;
     cache.dashboard = data;
     if (cache.expenses === undefined && data.admin.permissions.includes('shift:operate')) {
       const expenses = await cloud('expenses', auth).catch(() => null);
@@ -174,9 +217,16 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     status(granted(cache) ? 'Online · synced' : 'Online only · offline license unavailable');
     return json(data);
   }
+  function disconnected(auth, path, method, body) {
+    retryAt = Date.now() + 5000;
+    nextPoll = retryAt;
+    return offline(auth, path, method, body);
+  }
   function offline(auth, path, method, body) {
     const key = read(account(auth));
     const cache = key && read(key);
+    if (blockedKey && blockedKey === key && cache?.queue.length && method !== 'GET')
+      return unavailable('Resolve the sync conflict before making changes.');
     const finish = /^sessions\/[\w-]+\/(resume|stop)$/.test(path);
     const windingDown = !granted(cache) && granted(cache, true);
     if (!granted(cache) && !(windingDown && (finish || path === 'dashboard'))) return unavailable('Reconnect to validate this device and membership.');
@@ -221,30 +271,43 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
       // Probe first. Never locally duplicate an online write that timed out.
       let probe;
       try { probe = await cloud('dashboard', auth); }
-      catch { retryAt = Date.now() + 5000; return offline(auth, path, method, body); }
+      catch { return disconnected(auth, path, method, body); }
+      if (probe.status >= 500) return disconnected(auth, path, method, body);
       if (!probe.ok) {
         if ([401,403].includes(probe.status)) forget(account(auth));
         return probe;
       }
-      if (scope(await probe.json()) !== key) {
+      const live = await probe.json();
+      if (scope(live) !== key) {
         forget(account(auth));
         return unavailable('Center changed. Refresh first.');
       }
-      if (cache.queue.length && await flush(auth, key, cache)) return unavailable('Resolve pending sync before new changes.');
+      if (cache.queue.length) {
+        const response = await refresh(auth, live);
+        if (!response.ok) return response;
+        if (!read(account(auth)) || blockedKey === key || read(key).queue.length)
+          return unavailable('Please wait for pending sync before new changes.');
+      }
     }
     let res;
     try { res = await cloud(path, auth, method, body, operation); }
     catch {
-      if (method === 'GET') { retryAt = Date.now() + 5000; return offline(auth, path, method); }
+      if (method === 'GET') return disconnected(auth, path, method);
       return unavailable('Could not confirm this action. Refresh before retrying.');
     }
+    if (res.status >= 500 && method === 'GET' && cache) return disconnected(auth, path, method);
     if (res.status === 401 || (path === 'dashboard' && res.status === 403)) {
       current = undefined;
       forget(account(auth));
       status('Access expired');
     }
     if (!res.ok) return res;
-    if (path === 'dashboard') return refresh(auth, await res.json());
+    if (path === 'dashboard') {
+      let data;
+      try { data = await res.json(); }
+      catch { return disconnected(auth, path, method); }
+      return refresh(auth, data);
+    }
     if (path.endsWith('/switch')) { forget(account(auth)); current = undefined; }
     if (cache && method === 'GET' && path === 'expenses') {
       cache.expenses = await res.clone().json();
@@ -252,14 +315,24 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     }
     return res;
   }
-  const poll = setInterval(() => {
-    if (!current || Date.now() < nextPoll) return;
+  function tick() {
+    if (closed || polling || !current || Date.now() < nextPoll) return;
+    polling = true;
     retryAt = 0;
     nextPoll = Date.now() + 30000;
     serial(async () => {
-      if (current) await request('dashboard', current, 'GET');
-    }).catch(() => status('Check connection · sync pending'));
-  }, 5000);
-  return { machine, retry: () => { retryAt = 0; nextPoll = 0; }, run: (...args) => serial(() => request(...args)), close: () => { clearInterval(poll); db.close(); } };
+      if (current && !closed) await request('dashboard', current, 'GET');
+    }).catch(() => status('Check connection · sync pending')).finally(() => {
+      polling = false;
+      if (!nextPoll) setImmediate(tick);
+    });
+  }
+  const poll = setInterval(tick, 1000);
+  return {
+    machine,
+    retry() { retryAt = 0; nextPoll = 0; tick(); },
+    run: (...args) => serial(() => request(...args)),
+    close() { closed = true; clearInterval(poll); db.close(); },
+  };
 }
 module.exports = { createGateway, project, localReport };

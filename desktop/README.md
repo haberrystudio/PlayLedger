@@ -30,12 +30,33 @@ The initial build installs the frontend lockfile and builds Next.js, so internet
 
 Generate keys only once. The development private signing key goes to %USERPROFILE%\playledger-counter.env. The local API script loads it. The desktop config gets only the public key. Keep the private file outside source control and application packages. If a previous online-only build generated a placeholder config, preserve any custom settings and rename the placeholder before first key generation. Never replace signing keys while unsynced work exists.
 
+## Keyboard guide
+
+Open a center as an admin or staff member. Use the toolbar below the header or press F1. The desktop build adds these controls only to the two counter screens. Leave text fields before using navigation keys.
+
+| Key | Action |
+| --- | --- |
+| F1 | Open the keyboard guide |
+| F2 | Search by station, type or customer. Move with Up and Down |
+| Enter | Open the start form for the highlighted free station |
+| Ctrl+Enter | Submit a valid start form |
+| F6 | Pause or resume the highlighted session in station search |
+| F8 | Confirm ending the highlighted session and issuing a bill |
+| F9 | Confirm the full cash amount on the open unpaid slip |
+| F3 / F4 | Live floor / Bills |
+| Esc | Close search, guide, start form or bill |
+| Ctrl+P / Ctrl+R | Print / reload and check sync |
+
+Click the sync status to retry without reloading. Connection recovery triggers a check and the counter also retries in the background. Leave the window open with the same operator and center. Both the Bills screen and the receipt support one full cash payment offline. Split or partial payments need a connection.
+
+Run `npm test` for offline and recovery tests. After `npm run prepare:ui`, run `npm run test:keyboard` for the hidden Electron keyboard test. Packaging runs the keyboard test automatically.
+
 ## Counter operation
 
 1. Log in online and open a center. Check the title for Online · synced. The Counter menu shows the device ID. An existing designated counter ID must match to allow offline use. Each venue has its own device record.
 2. The encrypted SQLite snapshot and queue use the local Windows user's secure storage. The license is signed by the API, scoped to operator, venue and machine, and lasts at most seven days or until renewal, whichever is earlier. A valid local sign-in cookie is also required. A newly signed-in user needs an online session. Revocation is detected on reconnect. Current sessions can resume or stop for up to 24 hours after license expiry if the local session remains available.
 3. For a test, stop the development API while keeping Electron open. Start a ready walk-in station, pause, resume, extend, stop, record cash and print with Ctrl+P or the receipt controls. Try a stock adjustment and cash expense. Check the pending count. Offline financial reports are partial estimates from the latest dashboard (up to 60 previous bills), cached expenses and local activity.
-4. Restart the API and use Ctrl+R. Sync also polls every 30 seconds while a center is open. Confirm exactly one session, bill, cash payment, stock movement and expense online. Retry after a simulated lost response and verify there is no duplicate. Verify suspension, logout, staff permissions and center changes separately.
+4. Restart the API and use Ctrl+R. The counter checks every 30 seconds while connected and retries after about five seconds while offline. Confirm exactly one session, bill, cash payment, stock movement and expense online. Retry after a simulated lost response and verify there is no duplicate. Verify suspension, logout, staff permissions and center changes separately.
 5. A conflict stops ordered replay. Review the first rejected action against the cloud records, correct the underlying conflict where possible and refresh. There is no automatic overwrite or discard. Some conflicts require developer reconciliation. Keep the original machine and user profile until all entries are confirmed. Sign back in as the same user at the same venue to resume pending work.
 
 Registration, subscription checkout, UPI and card verification, bookings with deposits, open item bills, group billing, transfers, refunds, product catalog edits, cross-center reports and administration require the API. Cash settlement offline covers a full unpaid slip. A lost response to an online write must be checked online before retry. Online operation uses the existing REST API. There is no persistent WebSocket connection.

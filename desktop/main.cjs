@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, utilityProcess, Menu, session } = require('electron');
+const { app, BrowserWindow, dialog, utilityProcess, Menu, session, ipcMain } = require('electron');
 const http = require('node:http');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
@@ -13,7 +13,10 @@ let gateway, bridge, renderer, win, quitting = false;
 let activity = 'Connecting';
 function status(value) {
   activity = value;
-  if (win && !win.isDestroyed()) win.setTitle('PlayLedger Counter — ' + activity);
+  if (win && !win.isDestroyed()) {
+    win.setTitle('PlayLedger Counter — ' + activity);
+    if (!win.webContents.isDestroyed()) win.webContents.send('counter:status', activity);
+  }
 }
 function checkedOrigin(value) {
   const url = new URL(value);
@@ -72,7 +75,15 @@ async function main() {
     cb({requestHeaders:details.requestHeaders});
   });
   win = new BrowserWindow({width:1440,height:940,minWidth:800,minHeight:580,backgroundColor:'#0e0d0c',show:false,
-    webPreferences:{session:browser, sandbox:true, contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!app.isPackaged}});
+    webPreferences:{session:browser,preload:path.join(__dirname,'preload.cjs'), sandbox:true, contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!app.isPackaged}});
+  const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
+    event.senderFrame.url.startsWith(origin + '/center-admin');
+  ipcMain.on('counter:watch', event => {
+    if (allowed(event)) event.reply('counter:status',activity);
+  });
+  ipcMain.on('counter:reconnect', event => {
+    if (allowed(event)) gateway.retry();
+  });
   win.on('page-title-updated', e => { e.preventDefault(); status(activity); });
   win.webContents.on('will-navigate',(event,url) => {
     if (new URL(url).origin !== origin) event.preventDefault();

@@ -39,6 +39,31 @@ const adapted = client.replace('...options,',`...options,
 if (adapted === client) throw Error('Center API client changed');
 write('src/services/http/api-client.ts', adapted);
 write('src/app/center-admin/actions.ts',read('src/app/center-admin/actions.ts').replaceAll('secure: process.env.NODE_ENV === "production"', 'secure: false'));
+// Install the counter panel only in the staged Windows renderer.
+const center = 'src/app/center-admin/';
+copy('counter-tools.tsx',path.join(stage,center,'counter-tools.tsx'));
+for (const staff of [false,true]) {
+  const file = center + (staff ? 'staff/staff-view.tsx' : 'center-dashboard-view.tsx');
+  const original = read(file);
+  const panel = `<CounterTools
+    stations={stations} busy={isPending} starting={!!startStation} slip={activeSlip}
+    blocked={${staff ? 'false' : '!!(detailSession || isStationModalOpen || groupPicked || isAddCenterOpen)'}}
+    start={setStartStation} cancelStart={() => setStartStation(null)}
+    closeSlip={() => setActiveSlip(null)} cash={handleSettleSlip}
+    pause={${staff ? 'handlePause' : 'handlePauseSession'}}
+    resume={${staff ? 'handleResume' : 'handleResumeSession'}}
+    stop={${staff ? 'handleStop' : 'handleStopSession'}}
+    floor={() => ${staff ? 'setTab("desk")' : 'setActiveNav("Live Floor")'}}
+    bills={() => ${staff ? 'setTab("slips")' : 'setActiveNav("Counter POS")'}}
+  />`;
+  const result = original
+    .replace('"use client";','"use client";\nimport { CounterTools } from "@/app/center-admin/counter-tools";')
+    .replace('<main className=',panel + '\n<main className=')
+    .replace('<form onSubmit={handleStartSession}', '<form data-counter-start="" onSubmit={handleStartSession}');
+  if (!result.includes('import { CounterTools }') || !result.includes(panel) || !result.includes('data-counter-start'))
+    throw Error('Update counter integration for ' + file);
+  write(file,result);
+}
 const finance = 'src/app/center-admin/components/finance-panel.tsx';
 write(finance,read(finance).replace('<PageHead title="Money"', `{report?.offline && <p role="status" className="text-orange-400">Offline estimate for this center only. Based on cached bills and expenses plus local activity. Reconnect before closing accounts.</p>}
       <PageHead title="Money"`));

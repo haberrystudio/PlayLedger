@@ -49,7 +49,7 @@ Open a center as an admin or staff member. Use the toolbar below the header or p
 
 Click the sync status to retry without reloading. Connection recovery triggers a check and the counter also retries in the background. Leave the window open with the same operator and center. Both the Bills screen and the receipt support one full cash payment offline. Split or partial payments need a connection.
 
-Run `npm test` for offline and recovery tests. After `npm run prepare:ui`, run `npm run test:keyboard` for the hidden Electron keyboard test. Packaging runs the keyboard test automatically.
+Run `npm test` for offline and recovery tests. After `npm run prepare:ui`, run `npm run test:keyboard` for the hidden Electron keyboard test. Packaging runs the keyboard test automatically. On the Windows GitHub runner the test suite also starts a temporary local PostgreSQL cluster, uses the real sync controller and checks the saved rows after an offline restart and duplicate payment replay.
 
 ## Counter operation
 

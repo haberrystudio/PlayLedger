@@ -25,13 +25,14 @@ declare global {
   interface Window {
     counterStatus?: {
       watch: (listener: (message: string) => void) => () => void;
+      history: () => Promise<{id:string;path:string;at:string;state:string;reason:string}[]>;
       reconnect: () => void;
     };
   }
 }
 
 const keys = [
-  ["F1", "Keyboard guide"], ["F2", "Find a station"],
+  ["F7", "Sync history"], ["F1", "Keyboard guide"], ["F2", "Find a station"],
   ["F3", "Live floor"], ["F4", "Bills"],
   ["↑ ↓", "Move through station results"], ["Enter", "Open start form for a free station"],
   ["Ctrl + Enter", "Submit the start form"], ["F6", "Pause or resume the highlighted station"],
@@ -45,10 +46,19 @@ function Key({ children }: { children: string }) {
 }
 
 export function CounterTools(p: Props) {
-  const [page, setPage] = useState<"guide" | "stations" | null>(null);
+  const [page, setPage] = useState<"guide" | "stations" | "sync" | null>(null);
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const [status, setStatus] = useState("Connecting");
+  const [events,setEvents]=useState<{id:string;path:string;at:string;state:string;reason:string}[]>([]);
+  const [filter,setFilter]=useState("All");
+  useEffect(()=>{
+    if(page!=="sync")return;
+    let active=true;
+    window.counterStatus?.history?.().then(rows=>{if(active)setEvents(rows);});
+    return ()=>{active=false;};
+  },[page,status]);
+
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
@@ -82,7 +92,7 @@ export function CounterTools(p: Props) {
     if (p.starting) document.querySelector<HTMLElement>("[data-counter-start] input:not([disabled])")?.focus();
   }, [p.starting]);
 
-  function open(next: "guide" | "stations") {
+  function open(next: "guide" | "stations" | "sync") {
     setQuery("");
     setIndex(0);
     setPage(next);
@@ -136,6 +146,7 @@ export function CounterTools(p: Props) {
       } else if (!editing && !document.querySelector('dialog[open], [aria-modal="true"], .fixed.inset-0')) {
         if (k === "F1") act = () => open("guide");
         if (k === "F2") act = () => open("stations");
+        if (k === "F7") act = () => open("sync");
         if (k === "F3") act = p.floor;
         if (k === "F4") act = p.bills;
       }
@@ -156,6 +167,7 @@ export function CounterTools(p: Props) {
     <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 bg-[#161514] px-5 py-2 print:hidden">
       <button disabled={disabled} type="button" className={button} onClick={() => open("guide")}><Key>F1</Key> Keyboard guide</button>
       <button disabled={disabled} type="button" className={button} onClick={() => open("stations")}><Key>F2</Key> Find station</button>
+      <button type="button" disabled={disabled} className={button} onClick={()=>open("sync")}><Key>F7</Key> Sync history</button>
       <button type="button" className={"ml-auto text-xs font-semibold " + color} title="Check connection and retry sync" onClick={() => window.counterStatus?.reconnect()}>
         <span role="status">● {status}</span> ↻
       </button>
@@ -166,11 +178,19 @@ export function CounterTools(p: Props) {
         <header className="mb-5 flex items-center justify-between">
           <div>
             <p className="mb-1 text-xs font-bold uppercase tracking-widest text-orange-400">PlayLedger · Counter</p>
-            <h2 id="counter-title" className="text-2xl font-bold">{page === "guide" ? "Keyboard guide" : "Find a station"}</h2>
+            <h2 id="counter-title" className="text-2xl font-bold">{page === "guide" ? "Keyboard guide" : page==="sync"?"Sync history":"Find a station"}</h2>
           </div>
           <button type="button" className={button} onClick={() => setPage(null)}>Close <Key>Esc</Key></button>
         </header>
-        {page === "guide" ? <>
+        {page==="sync" ? <>
+          <p role="status" className={color}>{status}</p>
+          <p className="my-3 text-sm text-zinc-400">This operator and center · All pending actions and the last 250 results. For a conflict, check the bill or station, then request a retry in Devices &amp; Sync as an administrator.</p>
+          <div className="flex flex-wrap gap-2">{["All","Pending","Failed","Completed"].map(f=><button key={f} className={button} aria-pressed={filter===f} onClick={()=>setFilter(f)}>{filter===f?"✓ ":""}{f} ({events.filter(x=>f==="All"||x.state===f).length})</button>)}</div>
+          <ol className="mt-4 max-h-[46vh] overflow-auto">{events.filter(x=>filter==="All"||filter===x.state).map((x,i)=>
+            <li key={x.id+i} className="border-t border-zinc-800 py-3 text-sm"><strong className={x.state==="Failed"?"text-red-400":"text-orange-400"}>{x.state}</strong> · {x.path} · {new Date(x.at).toLocaleString("en-IN")}<p className="text-xs text-zinc-400">{x.id} {x.reason}</p></li>)}</ol>
+          {!events.length && <p>No saved activity for this counter.</p>}
+          <button className={button} onClick={()=>window.counterStatus?.reconnect()}>Check connection</button>
+        </> : page === "guide" ? <>
           <p className="mb-4 text-sm text-zinc-300">Press F2, type a station name, then use the arrow keys to select it. Check the highlighted name before using F6 or F8.</p>
           <div className="grid grid-cols-2 gap-x-6">
             {keys.map(([k,label]) => <div key={k} className="flex items-center justify-between gap-2 border-t border-zinc-800 py-3 text-sm"><span>{label}</span><span className="shrink-0"><Key>{k}</Key></span></div>)}

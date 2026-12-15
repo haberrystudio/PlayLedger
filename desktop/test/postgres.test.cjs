@@ -63,6 +63,7 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
     const body = JSON.parse(init.body || '{}');
     try {
       if (target.pathname.endsWith('/dashboard')) return Response.json(await centers.getDashboard(user));
+      if (target.pathname.endsWith('/heartbeat')) return Response.json(await controller.heartbeat(body,user));
       if (target.pathname.endsWith('/expenses')) return Response.json([]);
       if (target.pathname.endsWith('/lease')) return Response.json(await controller.lease(body,user));
       assert.ok(target.pathname.endsWith('/sync'));
@@ -72,7 +73,7 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
     } catch (error) { failure=error; throw error; }
   };
   const open = ()=>createGateway({file:path.join(dir,'desk.sqlite'),api:'http://localhost:5000',version:'test',
-    publicKey,status:value=>{status=value;},safeStorage:{
+    publicKey,managed:true,status:value=>{status=value;},safeStorage:{
       isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()}});
   gateway = open();
   async function run(route,body) {
@@ -105,6 +106,8 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   if (failure) throw failure;
   assert.equal(status,'Online · synced');
   assert.equal(duplicate?.duplicate,true);
+  assert.equal(gateway.history().filter(x=>x.state==='Completed').length,7);
+  assert.equal(gateway.hasPending(),false);
   assert.equal(await db.offlineSyncLog.count(),7);
   assert.equal(await db.session.count(),1);
   assert.equal((await db.session.findUniqueOrThrow({where:{id}})).status,'completed');

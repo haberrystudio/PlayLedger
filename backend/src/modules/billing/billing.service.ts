@@ -530,7 +530,7 @@ export class BillingService {
 
           if (openShift) {
             await tx.shift.update({
-              where: { id: openShift.id, status: 'open' }
+              where: { id: openShift.id, status: 'open' },
               data: {
                 currentCashPaise: { increment: cashDeltaPaise },
                 expectedCashPaise: { increment: cashDeltaPaise },
@@ -705,7 +705,7 @@ export class BillingService {
           }
           if (openShift && method === 'cash') {
             await tx.shift.update({
-              where: { id: openShift.id, status: 'open' }
+              where: { id: openShift.id, status: 'open' },
               data: {
                 currentCashPaise: { decrement: amountPaise },
                 expectedCashPaise: { decrement: amountPaise },

@@ -127,7 +127,8 @@ export class DesktopController {
       if (change.invoice) await tx.billingSlip.create({ data: { ...change.invoice, items: { create: change.items } } });
       if (change.payment) {
         await tx.billingSlip.update({ where: { id, venueId }, data: change.settlement });
-        if (change.payment.shiftId && change.payment.shiftId !== shift?.id)
+        if (e.drawerId !== undefined ? e.drawerId !== (shift?.id ?? null) :
+            change.payment.shiftId && change.payment.shiftId !== shift?.id)
           throw new ConflictException('Drawer changed. Review cash before replay.');
         change.payment.shiftId = shift?.id ?? null;
         await tx.counterPayment.create({ data: change.payment });

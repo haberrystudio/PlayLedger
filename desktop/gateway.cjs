@@ -42,10 +42,15 @@ function project(cache, e) {
     d.kpis.activeSessionsCount = d.activeSessions.length;
   }
   if (c.payment) {
+    e.drawerId = d.openShift?.id ?? null;
     Object.assign(bill, c.settlement);
     (bill.payments ||= []).push(c.payment);
     for (const s of d.recentSessions || []) {
       if (s.billingSlip?.id === bill.id) s.billingSlip = bill;
+    }
+    if (d.openShift) {
+      d.openShift.currentCashPaise += bill.totalPaise;
+      d.openShift.expectedCashPaise += bill.totalPaise;
     }
     d.kpis.todayRevenueInr += bill.totalInr;
   }
@@ -99,7 +104,7 @@ function localReport(cache, path) {
   return report;
 }
 
-function createGateway({ file, api, publicKey, version, safeStorage, status }) {
+function createGateway({ file, api, publicKey, version, safeStorage, status, channel="stable", onRelease=()=>{}, managed=false }) {
   if (!safeStorage.isEncryptionAvailable()) throw Error('Windows secure storage unavailable');
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS records (k TEXT PRIMARY KEY, v BLOB NOT NULL)');
@@ -111,6 +116,20 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   const forget = key => db.prepare('DELETE FROM records WHERE k=?').run(key);
   const machine = read('machine') || randomUUID();
   save('machine', machine);
+  let failures = 0, lastBeat = 0;
+  const log = (key,cache,item,state,reason='') => {
+    const {id,at,path} = item.event;
+    (cache.history ||= []).unshift({id,at,path,state,reason:String(reason).slice(0,200),updated:new Date().toISOString()});
+    cache.history.length=Math.min(cache.history.length,250);
+    save(key,cache);
+  };
+  const history = () => {
+    const key = current && read(account(current));
+    const cache = key && read(key);
+    if (!granted(cache,true)) return [];
+    return [...cache.queue.map(({event:{id,at,path}},i)=>({id,at,path,state:!i&&cache.blocked?'Failed':'Pending',
+      reason:!i?cache.blocked||'':''})),...(cache.history||[])];
+  };
   let closed = false, polling = false, blockedKey;
   let current, chain = Promise.resolve(), nextPoll = 0, retryAt = 0;
   const serial = fn => {
@@ -152,13 +171,19 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
           current = undefined;
         }
         const reason = (await res.json().catch(() => ({}))).message || 'Review required';
+        cache.blocked=String(reason).slice(0,200);
+        log(key,cache,item,'Failed',reason);
+        lastBeat=0;
+        nextPoll=Date.now()+5000;
         status('Sync blocked · ' + cache.queue.length + ' pending · ' + reason);
         return res.status;
       }
       if ((await res.json()).id !== item.event.id) throw Error('Invalid acknowledgment');
       blockedKey = undefined;
       cache.queue.shift();
-      save(key, cache);
+      delete cache.blocked;
+      log(key,cache,item,'Completed');
+      if (!cache.queue.length) lastBeat=0;
     }
     return 0;
   }
@@ -172,6 +197,33 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
       return json(data);
     }
     current = auth;
+    if (managed && cache.lease && (Date.now()-lastBeat>25000 || cache.blocked || cache.revoked)) {
+      const beat = await cloud('desktop/heartbeat',auth,'POST',JSON.stringify({
+        lease:cache.lease,version,channel,pending:cache.queue.length,blocked:!!cache.blocked
+      })).catch(()=>null);
+      if (beat?.status===403 || beat?.status===401) {
+        cache.revoked=true;
+        save(key,cache);
+        status('Device access suspended · contact administrator');
+        return unavailable('Counter access suspended.');
+      }
+      if (beat?.ok) {
+        const info=await beat.json();
+        lastBeat=Date.now();
+        delete cache.revoked;
+        if (info.retry) {
+          cache.blocked=null;
+          blockedKey=undefined;
+        }
+        save(key,cache);
+        onRelease(info.release);
+      }
+    }
+    if (cache.revoked) return unavailable('Reconnect for device authorization.');
+    if (cache.blocked && managed) {
+      status('Sync blocked · '+cache.queue.length+' pending · '+cache.blocked);
+      return granted(cache,true)?json(cache.dashboard):unavailable('Administrator review required.');
+    }
     if (cache.queue.length) {
       // A new login can resume the queue only after the server confirms its scope.
       save(account(auth), key);
@@ -200,6 +252,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
       } catch { return disconnected(auth, 'dashboard', 'GET'); }
       if (scope(data) !== key) return unavailable('Center changed. Reload.');
     }
+    failures = 0;
     retryAt = 0;
     cache.dashboard = data;
     if (cache.expenses === undefined && data.admin.permissions.includes('shift:operate')) {
@@ -218,14 +271,15 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     return json(data);
   }
   function disconnected(auth, path, method, body) {
-    retryAt = Date.now() + 5000;
+    retryAt = Date.now() + Math.min(120000,5000 * 2 ** Math.min(5,failures++));
     nextPoll = retryAt;
     return offline(auth, path, method, body);
   }
   function offline(auth, path, method, body) {
     const key = read(account(auth));
     const cache = key && read(key);
-    if (blockedKey && blockedKey === key && cache?.queue.length && method !== 'GET')
+    if (cache?.revoked) return unavailable('Device is suspended.');
+    if ((cache?.blocked || (blockedKey && blockedKey === key)) && cache?.queue.length && method !== 'GET')
       return unavailable('Resolve the sync conflict before making changes.');
     const finish = /^sessions\/[\w-]+\/(resume|stop)$/.test(path);
     const windingDown = !granted(cache) && granted(cache, true);
@@ -265,6 +319,7 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
     if (!auth) return cloud(path, auth, method, body);
     const key = read(account(auth));
     const cache = key && read(key);
+    if (cache?.revoked && path!=='dashboard') return unavailable('Device is suspended.');
     if (cache && Date.now() < retryAt) return offline(auth,path,method,body);
     if (method === 'GET' && path !== 'dashboard' && cache?.queue.length) return offline(auth,path,method);
     if (method !== 'GET' && cache) {
@@ -282,11 +337,38 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
         forget(account(auth));
         return unavailable('Center changed. Refresh first.');
       }
+      if (managed && !cache.queue.length && granted(cache)) {
+        cache.dashboard=live;
+        save(key,cache);
+      }
       if (cache.queue.length) {
         const response = await refresh(auth, live);
         if (!response.ok) return response;
         if (!read(account(auth)) || blockedKey === key || read(key).queue.length)
           return unavailable('Please wait for pending sync before new changes.');
+      }
+    }
+    // On a licensed counter, journal supported actions BEFORE sending. A timeout
+    // retries the same signed event, never an independent second REST mutation.
+    if (managed && cache && !cache.queue.length && granted(cache) && method==='POST' && !cache.blocked &&
+        /^(sessions\/(start|[\w-]+\/(pause|resume|extend|stop))|expenses|inventory\/products\/[\w-]+\/adjust|slips\/[\w-]+\/settle|bills\/[\w-]+\/payments)$/.test(path)) {
+      const payload = JSON.parse(body||'{}');
+      const bill = cache.dashboard.billingSlips.find(b=>b.id===path.split('/')[1]);
+      const simpleBill = !bill || (!bill.customerId && !bill.discountPaise && !bill.depositAppliedPaise &&
+        !bill.items?.some(item=>item.productId) && bill.billType!=='group');
+      if (simpleBill && !payload.bookingId && !payload.markPaid) {
+        const local=offline(auth,path,method,body);
+        if (local.ok) {
+          const pending=read(key);
+          try {
+            const rejected=await flush(auth,key,pending);
+            if (rejected) return unavailable('Saved locally for review. Do not repeat this action.');
+            status('Online · synced');
+          } catch {
+            disconnected(auth,'dashboard','GET');
+          }
+          return local;
+        }
       }
     }
     let res;
@@ -329,7 +411,10 @@ function createGateway({ file, api, publicKey, version, safeStorage, status }) {
   }
   const poll = setInterval(tick, 1000);
   return {
-    machine,
+    machine, history,
+    hasPending() {
+      return db.prepare('SELECT k FROM records WHERE length(k)=64').all().some(row=>read(row.k)?.queue?.length);
+    },
     retry() { retryAt = 0; nextPoll = 0; tick(); },
     run: (...args) => serial(() => request(...args)),
     close() { closed = true; clearInterval(poll); db.close(); },

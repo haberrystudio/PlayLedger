@@ -5,7 +5,7 @@ import { cleanPlayerPriceTable } from '../pricing/player-price-table';
 // Never accept a client-supplied total, role, venue or actor.
 export interface CounterEvent {
   id: string; at: string; path: string; body: Record<string, unknown>;
-  before?: string; after?: string;
+  drawerId?: string|null; before?: string; after?: string;
 }
 type Row = Record<string, any>;
 function check(ok: unknown, message: string): asserts ok {

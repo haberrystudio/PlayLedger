@@ -28,7 +28,7 @@ async function main() {
   const api = checkedOrigin(config.api);
   const secret = randomBytes(32).toString('hex');
   gateway = createGateway({ file:path.join(app.getPath('userData'),'counter.sqlite'),
-    api, publicKey:config.publicKey, version:app.getVersion(), safeStorage:require('electron').safeStorage, status });
+    api, publicKey:config.publicKey, version:app.getVersion(),managed:true,channel:config.channel, safeStorage:require('electron').safeStorage, status });
   bridge = http.createServer(async (req,res) => {
     if (req.headers['x-counter-bridge'] !== secret || !req.url.startsWith('/v1/center-admin/')) {
       res.writeHead(403).end(); return;
@@ -78,6 +78,7 @@ async function main() {
     webPreferences:{session:browser,preload:path.join(__dirname,'preload.cjs'), sandbox:true, contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!app.isPackaged}});
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
     event.senderFrame.url.startsWith(origin + '/center-admin');
+  ipcMain.handle('counter:history',event=>allowed(event)?gateway.history():[]);
   ipcMain.on('counter:watch', event => {
     if (allowed(event)) event.reply('counter:status',activity);
   });

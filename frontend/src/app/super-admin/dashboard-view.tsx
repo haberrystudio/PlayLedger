@@ -14,7 +14,7 @@ import {
   setSubscriptionStatusAction,
   updateSubscriptionAction,
   registerDeviceAction,
-  resolveDeviceSyncAction,
+  resolveDeviceSyncAction, deviceAccessAction, metricsAction,
   createPlatformAdminAction,
   updatePlatformAdminAction,
   createReleaseAction,
@@ -63,6 +63,7 @@ export function DashboardView({
   const [isRegisterDeviceOpen, setIsRegisterDeviceOpen] = useState(false);
   const [isCreateStaffOpen, setIsCreateStaffOpen] = useState(false);
   const [isCreateReleaseOpen, setIsCreateReleaseOpen] = useState(false);
+  const [health,setHealth] = useState<any>(null);
   const [auditFilter, setAuditFilter] = useState("");
 
   // Forms
@@ -117,7 +118,7 @@ export function DashboardView({
     channel: "pilot",
     version: "",
     releaseNotes: "",
-    downloadUrl: "",
+    downloadUrl: "", checksumSha256: "",
   });
 
   const navOrder = [
@@ -329,7 +330,7 @@ export function DashboardView({
     startTransition(async () => {
       try {
         await resolveDeviceSyncAction(deviceId);
-        notify("ok", "Device sync conflict replayed and resolved.");
+        notify("ok", "Retry requested. Check again after the next heartbeat.");
       } catch (err: any) {
         notify("err", err.message);
       }
@@ -367,7 +368,7 @@ export function DashboardView({
       try {
         await createReleaseAction(releaseForm);
         setIsCreateReleaseOpen(false);
-        setReleaseForm({ channel: "pilot", version: "", releaseNotes: "", downloadUrl: "" });
+        setReleaseForm({ channel: "pilot", version: "", releaseNotes: "", downloadUrl: "", checksumSha256: "" });
         notify("ok", "New Windows Counter release published.");
       } catch (err: any) {
         notify("err", err.message);
@@ -1492,6 +1493,13 @@ export function DashboardView({
                 </button>
               </div>
 
+              <section className="my-4 rounded-xl border border-zinc-800 p-4 text-xs">
+                <button className="text-orange-400" onClick={()=>startTransition(async()=>{
+                  try{setHealth(await metricsAction());}catch{notify("err","Metrics unavailable");}
+                })}>Refresh API performance and failures</button>
+                {health && <div className="mt-3 max-h-56 overflow-auto"><p>Database failures {health.databasePool.failedQueries} · Failed onboarding payments {health.failedOnboardingPayments}</p>
+                  {Object.entries(health.api.routes).map(([k,v]:[string,any])=><p key={k} className="py-1">{k} · {v.count} requests · {v.errorCount} server errors · p95 {v.p95Ms} ms</p>)}</div>}
+              </section>
               {erroredDevices.length > 0 && (
                 <div className="mb-6 p-4 rounded-xl bg-red-950/20 border border-red-500/30 flex items-start gap-3">
                   <div className="w-8 h-8 rounded-lg bg-red-500/20 text-red-400 flex items-center justify-center shrink-0">
@@ -1535,7 +1543,7 @@ export function DashboardView({
                           </td>
                           <td className="py-3 px-3">
                             <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-zinc-800 text-zinc-300 border border-zinc-700">
-                              {dev.appVersion}
+                              {dev.appVersion} · {new Date(dev.lastHeartbeatAt).toLocaleString("en-IN")}
                             </span>
                           </td>
                           <td className="py-3 px-3">
@@ -1554,20 +1562,26 @@ export function DashboardView({
                               <span className="text-[11px] text-emerald-400 font-medium">✓ In Sync</span>
                             ) : (
                               <div>
-                                <span className="text-[11px] text-red-400 font-bold block">⚠ Sync Conflict</span>
+                                <span className="text-[11px] text-red-400 font-bold block">{dev.lastSyncStatus.replaceAll("_"," ")}</span>
                                 <span className="text-[10px] text-zinc-400 block max-w-xs">{dev.syncErrorMsg}</span>
                               </div>
                             )}
                           </td>
                           <td className="py-3 px-3 text-right">
-                            {dev.lastSyncStatus !== "ok" && (
+                            <button type="button" disabled={isPending} className="mr-2 rounded border border-zinc-600 p-2" onClick={()=>{
+                              const active=dev.status==="revoked";
+                              if(!window.confirm((active?"Activate ":"Revoke ")+dev.name+" on its next connection?"))return;
+                              startTransition(async()=>{try{await deviceAccessAction(dev.id,active);notify("ok","Device access updated.");}
+                                catch{notify("err","Device update failed. Check admin access.");}});
+                            }}>{dev.status==="revoked"?"Activate":"Revoke"}</button>
+                            {dev.status!=="revoked" && dev.lastSyncStatus === "unresolved_error" && (
                               <button
                                 type="button"
                                 disabled={isPending}
                                 onClick={() => handleResolveSync(dev.id)}
                                 className="px-2.5 py-1 rounded-md bg-orange-500 text-white font-semibold hover:bg-orange-600 text-[10px]"
                               >
-                                Replay &amp; Resolve
+                                Request retry
                               </button>
                             )}
                           </td>
@@ -2222,6 +2236,8 @@ export function DashboardView({
               <button type="button" onClick={() => setIsCreateReleaseOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
             </div>
             <form onSubmit={handleCreateRelease} className="space-y-3 text-xs">
+              <label>Signed installer URL<input required className="block w-full bg-zinc-900 p-2" type="url" placeholder="https://" value={releaseForm.downloadUrl} onChange={e=>setReleaseForm({...releaseForm,downloadUrl:e.target.value})}/></label>
+              <label>SHA-256<input required className="block w-full bg-zinc-900 p-2" pattern="[a-fA-F0-9]{64}" value={releaseForm.checksumSha256} onChange={e=>setReleaseForm({...releaseForm,checksumSha256:e.target.value})}/></label>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-zinc-300 font-medium block mb-1">Channel *</label>

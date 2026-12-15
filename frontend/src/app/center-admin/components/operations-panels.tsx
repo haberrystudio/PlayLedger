@@ -13,7 +13,7 @@ import {
   createTournamentAction,
   getReportsSummaryAction,
   issuePlayerPassAction,
-  openShiftAction,
+  openShiftAction, readDrawerAction,
   recordCashMovementAction,
   redeemPassUnitAction,
   registerTournamentEntryAction,
@@ -932,6 +932,23 @@ export function EquipmentPanel({
 // ------------------------------------------------------------------
 // 6. SHIFTS & CASH DRAWER
 // ------------------------------------------------------------------
+function DailyDrawer() {
+  const [data,setData] = useState<any>(null);
+  const [busy,run] = useTransition();
+  return <Card title="Today’s reconciliation · India">
+    <button className="mg-btn" disabled={busy} onClick={()=>run(async()=>{
+      try {setData(await readDrawerAction());} catch {setData({error:true});}
+    })}>{busy ? "Loading…" : "Refresh daily totals"}</button>
+    {data?.error && <p role="alert">Reconnect to check cash totals.</p>}
+    {data?.daily && <div className="space-y-2 py-3 text-sm">
+      <p>Cash less refunds ₹{(data.daily.netCash/100).toFixed(2)} · Drawer movements ₹{(data.daily.movements/100).toFixed(2)} · Closed shift difference ₹{(data.daily.variance/100).toFixed(2)}</p>
+      <p>Record expenses taken from the drawer as cash out. Check offline activity before closing.</p>
+      {data.alerts.map((x:any)=><details key={x.id} className="text-amber-400"><summary>{x.action} · {new Date(x.createdAt).toLocaleTimeString()}</summary><p className="break-all">{x.entityId} · {x.details}</p></details>)}
+      {data.recentShifts.map((x:any)=><p key={x.id}>{new Date(x.closedAt).toLocaleString()} · {x.cashierName} · Expected ₹{(x.expectedCashPaise/100).toFixed(2)} · Counted ₹{(x.countedCashPaise/100).toFixed(2)}</p>)}
+    </div>}
+  </Card>;
+}
+
 export function ShiftsCashPanel({
   openShift,
   onNotify,
@@ -941,7 +958,7 @@ export function ShiftsCashPanel({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [floatInr, setFloatInr] = useState(5000);
+  const [floatInr, setFloatInr] = useState("");
   const [movForm, setMovForm] = useState({ type: "cash_out" as "cash_in" | "cash_out" | "drop", amountInr: 500, reason: "" });
   const [countedInr, setCountedInr] = useState("");
   const [handoverNotes, setHandoverNotes] = useState("");
@@ -949,11 +966,12 @@ export function ShiftsCashPanel({
   if (!openShift) {
     return (
       <div className="mg-narrow">
-        <PageHead title="Cash drawer" hint="Open the drawer before you take money." />
+        <DailyDrawer />
+      <PageHead title="Cash drawer" hint="Open the drawer before you take money." />
         <Card title="Start a shift">
           <div className="mg-form">
             <Field label="Cash in the drawer now ₹" wide>
-              <input type="number" min={0} value={floatInr} onChange={(e) => setFloatInr(Number(e.target.value) || 0)} />
+              <input type="number" min={0} value={floatInr} onChange={(e) => setFloatInr(e.target.value)} />
             </Field>
             <button
               type="button"
@@ -961,7 +979,8 @@ export function ShiftsCashPanel({
               disabled={isPending}
               onClick={() =>
                 startTransition(async () => {
-                  await openShiftAction({ startingCashPaise: Math.round(floatInr * 100) });
+                  if (!floatInr || Number(floatInr)<0 || !window.confirm("Open drawer with ₹" + floatInr + "?")) return;
+                  await openShiftAction({ startingCashPaise: Math.round(Number(floatInr) * 100) });
                   onNotify("ok", "Shift opened.");
                   router.refresh();
                 })
@@ -975,12 +994,13 @@ export function ShiftsCashPanel({
     );
   }
 
-  const expectedPaise = openShift.expectedCashPaise || openShift.currentCash * 100;
+  const expectedPaise = openShift.expectedCashPaise ?? openShift.currentCash * 100;
   const upiPaise = openShift.totalUpiPaise || openShift.totalUpi * 100;
   const cardPaise = openShift.totalCardPaise || openShift.totalCard * 100;
 
   return (
     <div>
+      <DailyDrawer />
       <PageHead title="Cash drawer" hint={`Shift open: ${openShift.cashierName}`} />
       <div className="mg-stats is-big">
         <Stat label="Cash that should be in the drawer" value={rs(expectedPaise)} tone="good" />
@@ -1046,6 +1066,9 @@ export function ShiftsCashPanel({
               disabled={isPending || !countedInr}
               onClick={() =>
                 startTransition(async () => {
+                  const diff = Math.round(Number(countedInr)*100) - expectedPaise;
+                  if (diff && !handoverNotes.trim()) return onNotify("err","Explain the drawer difference before closing.");
+                  if (!window.confirm("Close shift with a difference of ₹" + (diff/100).toFixed(2) + "?")) return;
                   const res = await closeShiftWithCountAction(openShift.id, {
                     countedCashPaise: Math.round((Number(countedInr) || 0) * 100),
                     handoverNotes,

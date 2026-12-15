@@ -140,6 +140,19 @@ export async function registerDeviceAction(data: {
   return res;
 }
 
+export async function deviceAccessAction(id:string,active:boolean) {
+  const res = await superAdminRequest("devices/"+encodeURIComponent(id)+"/access",{
+    method:"PATCH",headers:authJsonHeaders(await requireToken()),body:JSON.stringify({active})});
+  if (!res.ok) throw new Error(await extractApiError(res,"Device update failed"));
+  revalidatePath("/super-admin");
+}
+
+export async function metricsAction(){
+  const res=await superAdminRequest("ops/metrics",{headers:authJsonHeaders(await requireToken())});
+  if (!res.ok) throw new Error("Metrics unavailable");
+  return res.json();
+}
+
 export async function resolveDeviceSyncAction(id: string) {
   const res = await resolveDeviceSync(await requireToken(), id);
   revalidatePath("/super-admin");
@@ -171,6 +184,7 @@ export async function createReleaseAction(data: {
   version: string;
   releaseNotes: string;
   downloadUrl?: string;
+  checksumSha256?: string;
 }) {
   const res = await createRelease(await requireToken(), data);
   revalidatePath("/super-admin");

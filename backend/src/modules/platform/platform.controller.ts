@@ -138,6 +138,11 @@ export class PlatformController {
     return this.platform.registerDevice(body, actor);
   }
 
+  @Patch('devices/:id/access')
+  deviceAccess(@Param('id') id: string, @Body() body:{active:boolean}, @CurrentPlatformPrincipal() actor: PlatformPrincipal) {
+    return this.platform.setDeviceAccess(id,body?.active,actor);
+  }
+
   @Post('devices/:id/resolve-sync')
   @Header('Cache-Control', 'no-store')
   resolveDeviceSync(

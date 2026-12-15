@@ -59,7 +59,7 @@ export class PlatformService {
       this.prisma.organization.count({ where: { ownershipStatus: 'ambiguous_review' } }),
       this.prisma.venue.count({ where: { openShift: true } }),
       this.prisma.session.count({ where: { status: { in: ['active', 'paused'] } } }),
-      this.prisma.device.count({ where: { status: { in: ['offline', 'stale'] } } }),
+      this.prisma.device.count({ where: { OR:[{status:{in:['offline','stale','revoked']}},{lastHeartbeatAt:{lt:new Date(Date.now()-120000)}}] } }),
       this.prisma.device.count({ where: { lastSyncStatus: 'unresolved_error' } }),
       this.prisma.device.count(),
       this.prisma.subscription.findMany({
@@ -781,11 +781,23 @@ export class PlatformService {
   }
 
   async getDevices() {
-    return this.prisma.device.findMany({
+    const rows = await this.prisma.device.findMany({
       include: {
         venue: { include: { organization: { select: { name: true } } } },
       },
       orderBy: { lastHeartbeatAt: 'desc' },
+    });
+    return rows.map(d=>({...d,status:d.status!=='revoked' && Date.now()-d.lastHeartbeatAt.getTime()>120000?'stale':d.status}));
+  }
+
+  async setDeviceAccess(id:string,active:boolean,actor:PlatformPrincipal) {
+    if (typeof active!=='boolean') throw new BadRequestException();
+    return this.prisma.$transaction(async tx=>{
+      const device = await tx.device.update({where:{id},data:{status:active?'stale':'revoked'}});
+      await this.audit.record({actorEmail:actor.email,actorRole:actor.role,venueId:device.venueId,
+        action:active?'device.activated':'device.revoked',entityType:'Device',entityId:id,
+        details:'Counter access changed for '+device.machineId},tx);
+      return device;
     });
   }
 
@@ -835,34 +847,14 @@ export class PlatformService {
     return device;
   }
 
-  async resolveDeviceSync(id: string, actor: PlatformPrincipal) {
-    const device = await this.prisma.device.update({
-      where: { id },
-      data: {
-        lastSyncStatus: 'ok',
-        syncErrorMsg: null,
-        status: 'healthy',
-        lastHeartbeatAt: new Date(),
-      },
+  async resolveDeviceSync(id:string,actor:PlatformPrincipal) {
+    return this.prisma.$transaction(async tx=>{
+      const device = await tx.device.update({where:{id,status:{not:'revoked'},lastSyncStatus:'unresolved_error'},
+        data:{lastSyncStatus:'retry_requested'}});
+      await this.audit.record({actorEmail:actor.email,actorRole:actor.role,venueId:device.venueId,
+        action:'device.retry_requested',entityType:'Device',entityId:id,details:'Retry on next heartbeat after administrator review.'},tx);
+      return device;
     });
-
-    await this.prisma.venue.update({
-      where: { id: device.venueId },
-      data: { lastSyncAt: new Date() },
-    });
-
-    await this.audit.record({
-      actorEmail: actor.email,
-      actorRole: actor.role,
-      venueId: device.venueId,
-      action: 'device.sync_resolve',
-      entityType: 'Device',
-      entityId: id,
-      details: `Resolved sync conflict and marked device ${device.machineId} as healthy.`,
-      reason: 'Super Admin sync outbox replay reconciliation',
-    });
-
-    return device;
   }
 
   async getAuditEvents() {
@@ -1011,7 +1003,11 @@ export class PlatformService {
   }
 
   async getReleases() {
-    return this.prisma.release.findMany({ orderBy: { releasedAt: 'desc' } });
+    const [releases,versions] = await Promise.all([
+      this.prisma.release.findMany({ orderBy: { releasedAt:'desc' } }),
+      this.prisma.device.groupBy({by:['appVersion'],where:{status:{not:'revoked'}},_count:true}),
+    ]);
+    return releases.map(r=>({...r,updatedCount:versions.filter(v=>v.appVersion.replace(/^v/,'')===r.version.replace(/^v/,'')).reduce((n,v)=>n+v._count,0)}));
   }
 
   async createRelease(body: unknown, actor: PlatformPrincipal) {
@@ -1028,6 +1024,9 @@ export class PlatformService {
       throw new BadRequestException('Version and release notes are required.');
     }
 
+    if (!/^v?\d+\.\d+\.\d+$/.test(input.version.trim()) || !/^https:\/\/[^\s]+$/i.test(input.downloadUrl??'') ||
+        !/^[0-9a-f]{64}$/i.test(input.checksumSha256??''))
+      throw new BadRequestException('Supply version, HTTPS download and installer SHA-256.');
     const channel = input.channel === 'pilot' ? 'pilot' : 'stable';
     const eligibleCount =
       typeof input.eligibleCount === 'number' && input.eligibleCount > 0
@@ -1039,12 +1038,8 @@ export class PlatformService {
         channel,
         version: input.version.trim(),
         platform: 'windows_x64',
-        downloadUrl:
-          input.downloadUrl?.trim() ||
-          `https://cdn.haberry.com/counter/HaberryCounter-Setup-${input.version.trim().replace(/^v/, '')}.exe`,
-        checksumSha256:
-          input.checksumSha256?.trim() ||
-          createHash('sha256').update(input.version.trim() + Date.now()).digest('hex'),
+        downloadUrl: input.downloadUrl!,
+        checksumSha256: input.checksumSha256!.toLowerCase(),
         isPaused: false,
         releaseNotes: input.releaseNotes.trim(),
         eligibleCount,

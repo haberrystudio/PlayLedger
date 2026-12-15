@@ -36,7 +36,19 @@ export class ShiftsService {
       }),
     ]);
 
-    return { activeShift, recentShifts };
+    const now = Date.now();
+    const from = new Date(Math.floor((now+19800000)/86400000)*86400000-19800000);
+    const [cash, movements, closed, alerts] = await Promise.all([
+      this.prisma.counterPayment.groupBy({ by:['isRefund'], where:{ venueId, paymentMethod:'cash', collectedAt:{gte:from} }, _sum:{amountPaise:true} }),
+      this.prisma.cashMovement.groupBy({ by:['type'], where:{venueId, createdAt:{gte:from}}, _sum:{amountPaise:true} }),
+      this.prisma.shift.aggregate({where:{venueId,closedAt:{gte:from}},_sum:{cashDiffPaise:true}}),
+      this.prisma.auditEvent.findMany({where:{venueId,action:{startsWith:'review.'},createdAt:{gte:from}},orderBy:{createdAt:'desc'},take:50}),
+    ]);
+    return { activeShift, recentShifts, alerts, daily:{
+      netCash:cash.reduce((n,x)=> n+(x.isRefund?-1:1)*(x._sum.amountPaise??0),0),
+      movements:movements.reduce((n,x)=> n+(x.type==='cash_in'?1:-1)*(x._sum.amountPaise??0),0),
+      variance:closed._sum.cashDiffPaise??0,
+    }};
   }
 
   async openShift(body: unknown, principal: CenterPrincipal) {
@@ -51,10 +63,9 @@ export class ShiftsService {
       throw new ConflictException('An open shift already exists for this center.');
     }
 
-    const startingCashPaise = Math.max(
-      0,
-      Math.round(Number(input.startingCashPaise) || 0),
-    );
+    const startingCashPaise = input.startingCashPaise!;
+    if (!Number.isSafeInteger(startingCashPaise) || startingCashPaise < 0)
+      throw new BadRequestException('Enter the verified opening count.');
     return this.prisma.shift.create({
       data: {
         venueId,
@@ -89,10 +100,10 @@ export class ShiftsService {
       amountPaise?: number;
       reason?: string;
     };
-    const type = ['cash_in', 'cash_out', 'drop'].includes(input.type || '')
-      ? String(input.type)
-      : 'cash_out';
-    const amountPaise = Math.max(100, Math.round(Number(input.amountPaise) || 0));
+    const type = input.type!;
+    const amountPaise = input.amountPaise!;
+    if (!['cash_in','cash_out','drop'].includes(type) || !Number.isSafeInteger(amountPaise) || amountPaise < 1 || !input.reason?.trim())
+      throw new BadRequestException('Enter movement type, amount and reason.');
     const delta = type === 'cash_in' ? amountPaise : -amountPaise;
 
     return this.prisma.$transaction(async (tx) => {
@@ -108,7 +119,7 @@ export class ShiftsService {
       });
 
       await tx.shift.update({
-        where: { id: shift.id },
+        where: { id: shift.id, status: 'open' },
         data: {
           currentCashPaise: { increment: delta },
           expectedCashPaise: { increment: delta },
@@ -137,13 +148,14 @@ export class ShiftsService {
     }
 
     const input = body as { countedCashPaise?: number; handoverNotes?: string };
-    const countedCashPaise = Math.max(
-      0,
-      Math.round(Number(input.countedCashPaise) || 0),
-    );
+    const countedCashPaise = input.countedCashPaise!;
+    if (!Number.isSafeInteger(countedCashPaise) || countedCashPaise < 0)
+      throw new BadRequestException('Enter the verified closing count.');
     const expectedCashPaise = shift.expectedCashPaise;
     const cashDiffPaise = countedCashPaise - expectedCashPaise;
 
+    if (cashDiffPaise && !input.handoverNotes?.trim())
+      throw new BadRequestException('Explain the drawer difference before closing.');
     const runningSessions = await this.prisma.session.count({
       where: {
         venueId: principal.venueId,
@@ -151,8 +163,9 @@ export class ShiftsService {
       },
     });
 
-    const closed = await this.prisma.shift.update({
-      where: { id: shift.id },
+    return this.prisma.$transaction(async tx => {
+    const closed = await tx.shift.update({
+      where: { id: shift.id, status: 'open', expectedCashPaise, totalUpiPaise: shift.totalUpiPaise, totalCardPaise: shift.totalCardPaise },
       data: {
         status: 'closed',
         closedAt: new Date(),
@@ -174,8 +187,8 @@ export class ShiftsService {
       entityType: 'Shift',
       entityId: shift.id,
       details: `Closed shift: Expected ₹${(expectedCashPaise / 100).toFixed(2)}, Counted ₹${(countedCashPaise / 100).toFixed(2)}, Diff ₹${(cashDiffPaise / 100).toFixed(2)}.`,
-    });
-
+    }, tx);
     return { closed, runningSessionsHandedOver: runningSessions };
+    });
   }
 }

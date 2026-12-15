@@ -139,11 +139,11 @@ export function CounterPosPanel({
       try {
         await applyBillDiscountAction(activeBill.id, {
           discountPaise: Math.round(Number(discountInr) * 100),
-          reason: discountReason || "Manager approved discount",
+          reason: discountReason.trim(),
           managerPin: managerPin || undefined,
         });
         setDiscountInr("");
-        setDiscountReason("");
+        setDiscountReason(""); setManagerPin("");
         onNotify("ok", "Discount applied.");
         router.refresh();
       } catch (err: any) {
@@ -194,11 +194,11 @@ export function CounterPosPanel({
         await refundBillPaymentAction(activeBill.id, {
           amountPaise: Math.round((Number(refundInr) || 0) * 100),
           method: refundMethod,
-          reason: refundReason || "Counter refund",
+          reason: refundReason.trim(),
           managerPin: managerPin || undefined,
         });
         setRefundInr("");
-        setRefundReason("");
+        setRefundReason(""); setManagerPin("");
         onNotify("ok", "Refund recorded.");
         router.refresh();
       } catch (err: any) {

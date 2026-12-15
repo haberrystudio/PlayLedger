@@ -379,12 +379,17 @@ export class BillingService {
     if (!bill) throw new NotFoundException('Bill not found.');
     this.access.assertSameCenter(bill.venueId, principal);
 
-    const discountPaise = Math.max(0, Math.round(Number(input.discountPaise) || 0));
-    const reason = input.reason?.trim() || 'Approved manager discount';
+    const discountPaise = Number(input.discountPaise);
+    const reason = input.reason?.trim();
+    if (!reason || !Number.isSafeInteger(discountPaise) || discountPaise < 0 ||
+        discountPaise > bill.subtotalPaise || bill.paidPaise ||
+        !['unpaid','awaiting_payment','draft_open'].includes(bill.paymentStatus))
+      throw new BadRequestException('Check discount, reason and unpaid bill status.');
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.billingSlip.update({
-        where: { id: billId },
+        where: { id: billId, venueId: principal.venueId, paidPaise: 0, paymentStatus: bill.paymentStatus,
+          subtotalPaise: bill.subtotalPaise, discountPaise: bill.discountPaise },
         data: { discountPaise, discountReason: `${reason} (${authorizedBy})` },
       });
       await this.audit.record(
@@ -476,6 +481,17 @@ export class BillingService {
         });
 
         const result = await this.prisma.$transaction(async (tx) => {
+          // Serialize competing tills on the bill, then verify the balance under the lock.
+          const locked = await tx.billingSlip.updateMany({
+            where: { id: bill.id, venueId, paymentStatus: { in: ['unpaid','partial','awaiting_payment'] },
+              totalPaise: bill.totalPaise, paidPaise: bill.paidPaise, refundedPaise: bill.refundedPaise },
+            data: { paidPaise: { increment: 0 } },
+          });
+          const tenders = input.payments!;
+          if (!locked.count || !tenders.length || tenders.some(p => !p || !Number.isSafeInteger(p.amountPaise) ||
+            p.amountPaise <= 0 || !['cash','upi','card','pass_credit'].includes(p.method)) ||
+            tenders.reduce((n,p)=>n+p.amountPaise,0) > bill.totalPaise - bill.paidPaise)
+            throw new BadRequestException('Invalid payment or balance changed. Refresh the bill.');
           let cashDeltaPaise = 0;
           let upiDeltaPaise = 0;
           let cardDeltaPaise = 0;
@@ -514,7 +530,7 @@ export class BillingService {
 
           if (openShift) {
             await tx.shift.update({
-              where: { id: openShift.id },
+              where: { id: openShift.id, status: 'open' }
               data: {
                 currentCashPaise: { increment: cashDeltaPaise },
                 expectedCashPaise: { increment: cashDeltaPaise },
@@ -651,19 +667,12 @@ export class BillingService {
         this.access.assertSameCenter(bill.venueId, principal);
 
         const maxRefundable = Math.max(0, bill.paidPaise - bill.refundedPaise);
-        const amountPaise = Math.min(
-          maxRefundable,
-          Math.max(100, Math.round(Number(input.amountPaise) || maxRefundable)),
-        );
-        if (amountPaise <= 0) {
-          throw new BadRequestException('Nothing refundable left on this bill.');
-        }
-
-        const method =
-          input.method && ['cash', 'upi', 'card'].includes(input.method)
-            ? input.method
-            : 'cash';
-        const reason = input.reason?.trim() || 'Authorized customer refund';
+        const amountPaise = Number(input.amountPaise);
+        const reason = input.reason?.trim();
+        const method = input.method;
+        if (!reason || !Number.isSafeInteger(amountPaise) || amountPaise <= 0 || amountPaise > maxRefundable ||
+            !method || !['cash','upi','card'].includes(method))
+          throw new BadRequestException('Check refund amount, method and reason.');
 
         const openShift = await this.prisma.shift.findFirst({
           where: { venueId, status: 'open' },
@@ -671,6 +680,11 @@ export class BillingService {
         });
 
         return this.prisma.$transaction(async (tx) => {
+          const lock = await tx.billingSlip.updateMany({
+            where: { id: bill.id, venueId, paidPaise: bill.paidPaise, refundedPaise: bill.refundedPaise },
+            data: { refundedPaise: { increment: 0 } },
+          });
+          if (!lock.count) throw new BadRequestException('Bill changed. Refresh before refunding.');
           await tx.counterPayment.create({
             data: {
               venueId,
@@ -686,9 +700,12 @@ export class BillingService {
             },
           });
 
+          if (openShift && method !== 'cash') {
+            await tx.shift.update({where:{id:openShift.id,status:'open'}, data:method === 'upi' ? {totalUpiPaise:{decrement:amountPaise},totalUpi:{decrement:toInrInt(amountPaise)}} : {totalCardPaise:{decrement:amountPaise},totalCard:{decrement:toInrInt(amountPaise)}}});
+          }
           if (openShift && method === 'cash') {
             await tx.shift.update({
-              where: { id: openShift.id },
+              where: { id: openShift.id, status: 'open' }
               data: {
                 currentCashPaise: { decrement: amountPaise },
                 expectedCashPaise: { decrement: amountPaise },

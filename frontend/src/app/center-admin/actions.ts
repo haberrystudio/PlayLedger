@@ -660,6 +660,12 @@ export async function resolveEquipmentIssueAction(
   return res;
 }
 
+export async function readDrawerAction() {
+  const {centerAdminRequest,parseJsonOrThrow,authJsonHeaders} = await import("@/services/http/api-client");
+  const res = await centerAdminRequest("shifts",{headers:authJsonHeaders(await requireCenterToken())});
+  return parseJsonOrThrow(res,"Connect to refresh the daily summary.");
+}
+
 export async function openShiftAction(data: {
   startingCashPaise: number;
   handoverNotes?: string;

@@ -37,6 +37,9 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   const backend = path.resolve(__dirname,'../../backend');
   execFileSync(process.execPath,['node_modules/prisma/build/index.js','db','push','--skip-generate'],
     {cwd:backend,env:{...process.env,DATABASE_URL:url},stdio:'inherit'});
+  const sql = path.join(backend,'prisma/migrations/0008_counter_controls/migration.sql');
+  execFileSync(path.join(root,version,'bin','psql.exe'),['-h','127.0.0.1','-p','55437','-U','counter','-d','postgres','-v','ON_ERROR_STOP=1','-f',sql],
+    {env:{...process.env,PGPASSWORD:password},stdio:'inherit'});
   const { PrismaClient } = require('../../backend/node_modules/@prisma/client');
   const { DesktopController } = require('../../backend/dist/modules/desktop/desktop.controller');
   const { CentersService } = require('../../backend/dist/modules/centers/centers.service');
@@ -48,6 +51,8 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   await db.subscription.create({data:{orgId:org.id,status:'active',renewsAt:new Date(Date.now()+86400000)}});
   const user = {venue,venueId:venue.id,orgId:org.id,adminId:'operator',email,role:'center_admin',
     permissions:['session:operate','billing:collect','shift:operate']};
+  const drawer=await db.shift.create({data:{venueId:venue.id,cashierName:'Test',startingCash:0,currentCash:0}});
+  await assert.rejects(db.shift.create({data:{venueId:venue.id,cashierName:'Duplicate'}}));
   const controller = new DesktopController(db);
   const centers = new CentersService(db);
   const {publicKey,privateKey} = generateKeyPairSync('ed25519');
@@ -108,4 +113,7 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
   assert.equal(await db.counterPayment.count(),1);
   assert.equal((await db.counterPayment.findFirstOrThrow()).amountPaise,billingSlip.totalPaise);
   assert.equal(await db.expense.count(),1);
+  assert.equal((await db.shift.findUniqueOrThrow({where:{id:drawer.id}})).expectedCashPaise,billingSlip.totalPaise);
+  assert.equal(await db.auditEvent.count({where:{action:'ledger.counter_payments.insert'}}),1);
+  await assert.rejects(db.auditEvent.deleteMany({where:{actorRole:'Ledger'}}));
 });

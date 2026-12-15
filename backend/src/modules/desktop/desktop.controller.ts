@@ -42,6 +42,34 @@ export class DesktopController {
     return { payload, signature: sign(null, Buffer.from(payload), key).toString('base64') };
   }
 
+  @Post('heartbeat')
+  async heartbeat(@Body() body: {lease:{payload:string;signature:string}; version:string; channel:string; pending:number; blocked:boolean},
+    @CurrentCenterPrincipal() user: CenterPrincipal) {
+    const lease = body?.lease;
+    if (!lease?.payload || !lease.signature ||
+      !verify(null,Buffer.from(lease.payload),createPublicKey(signingKey()),Buffer.from(lease.signature,'base64')))
+      throw new ForbiddenException();
+    const grant = JSON.parse(lease.payload);
+    const venueId = user.venueId;
+    if (grant.adminId !== user.adminId || grant.venueId !== venueId || user.venue.status === 'suspended' ||
+      (user.venue.pcCounterId && user.venue.pcCounterId !== grant.machine)) throw new ForbiddenException();
+    const machineId = venueId + ':' + grant.machine;
+    const device = await this.db.device.findUnique({where:{machineId}});
+    if (!device || device.status === 'revoked' || device.venueId !== venueId) throw new ForbiddenException();
+    const retry = device.lastSyncStatus === 'retry_requested';
+    const pending = Math.max(0,Number(body.pending)||0);
+    const changed = await this.db.device.updateMany({
+      where:{machineId,venueId,status:{not:'revoked'},lastSyncStatus:device.lastSyncStatus},
+      data:{lastHeartbeatAt:new Date(),appVersion:String(body.version).slice(0,30),status:'healthy',
+        lastSyncStatus:body.blocked?'unresolved_error':pending?'pending':'ok',
+        syncErrorMsg:pending ? pending+' pending on counter' : null},
+    });
+    if (!changed.count) throw new ConflictException('Device state changed');
+    const release = await this.db.release.findFirst({where:{channel:body.channel==='pilot'?'pilot':'stable',platform:'windows_x64'},
+      orderBy:{releasedAt:'desc'},select:{version:true,checksumSha256:true,isPaused:true}});
+    return {retry,release:release?.isPaused?null:release};
+  }
+
   @Post('sync')
   async sync(@Body() input: { lease: { payload: string; signature: string }; event: CounterEvent },
     @CurrentCenterPrincipal() user: CenterPrincipal) {
@@ -99,13 +127,25 @@ export class DesktopController {
       if (change.invoice) await tx.billingSlip.create({ data: { ...change.invoice, items: { create: change.items } } });
       if (change.payment) {
         await tx.billingSlip.update({ where: { id, venueId }, data: change.settlement });
+        if (change.payment.shiftId && change.payment.shiftId !== shift?.id)
+          throw new ConflictException('Drawer changed. Review cash before replay.');
+        change.payment.shiftId = shift?.id ?? null;
         await tx.counterPayment.create({ data: change.payment });
+        if (shift) {
+          const delta = change.payment.amountPaise;
+          await tx.shift.update({where:{id:shift.id,status:'open'},data:{
+            currentCashPaise:{increment:delta},expectedCashPaise:{increment:delta},currentCash:{increment:Math.round(delta/100)},
+          }});
+        }
       }
       if (change.expense) await tx.expense.create({ data: change.expense });
       if (change.movement) {
         await tx.product.update({ where: { id: productId, venueId }, data: { stockQty: change.stockQty } });
         await tx.stockMovement.create({ data: change.movement });
       }
+      await tx.auditEvent.create({data:{actorEmail:user.email,actorRole:user.canonicalRole ?? user.role,
+        venueId,orgId:user.orgId,action:'counter.synced',entityType:'CounterEvent',entityId:e.id,
+        details:e.path+' on '+machineId+' at '+e.at}});
       await tx.offlineSyncLog.create({ data: { venueId, pcId: machineId, actionType: e.path, idempotencyKey,
         payload: { at: e.at, actor: user.adminId } } });
       await tx.device.update({ where: { machineId }, data: { lastSyncStatus: 'ok', lastHeartbeatAt: new Date() } });

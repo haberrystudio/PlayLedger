@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { membershipLedger } from "./actions";
 
-type Account = { id: string; orgId: string; organization: { name: string; contactEmail: string }; plan: string; status: string; priceInr: number; renewsAt: string; updatedAt: string };
+type Account = { billing: { due: number; received: number; offers: number }; id: string; orgId: string; organization: { name: string; contactEmail: string }; plan: string; status: string; priceInr: number; renewsAt: string; updatedAt: string };
 type Venue = { orgId: string; name: string };
 type Entry = { id: string; createdAt: string; kind: string; reason: string; actor: string; amount: number; target: string | null; reference: string | null };
 type Ledger = {
@@ -26,19 +26,57 @@ export function MembershipBilling({ accounts, venues, role }: {
 }) {
   const [query, setQuery] = useState("");
   const [id, setId] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [today] = useState(() => Date.now());
   const names = (a: Account) => venues.filter(v => v.orgId === a.orgId).map(v => v.name).join(", ");
   const matches = accounts.filter(a => [a.organization.name, a.organization.contactEmail, names(a), a.status]
-    .join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+    .join(" ").toLowerCase().includes(query.trim().toLowerCase())).filter(a => {
+      const remaining = Date.parse(a.renewsAt) - today;
+      if (filter === "due") return a.billing.due > 0;
+      if (filter === "soon") return remaining >= 0 && remaining <= 30 * 86400000;
+      if (filter === "past") return remaining < 0;
+      if (filter === "offers") return a.billing.offers > 0;
+      return filter === "all" || a.status === filter;
+    }).sort((a, b) => b.billing.due - a.billing.due);
+  const total = (key: keyof Account["billing"]) => money(matches.reduce((sum, a) => sum + a.billing[key], 0));
+  function download() {
+    const rows = [
+      ["Organization", "Centers", "Plan", "Status", "Renewal IST", "Outstanding INR", "Received INR", "Offers INR"],
+      ...matches.map(a => [a.organization.name, names(a), a.plan, a.status, date(a.renewsAt),
+        ...[a.billing.due, a.billing.received, a.billing.offers].map(n => (n / 100).toFixed(2))]),
+    ];
+    const csv = rows.map(row => row.map(cell => {
+      const safe = /^\s*[=+@-]/.test(cell) ? "'" + cell : cell;
+      return '"' + safe.replaceAll('"', '""') + '"';
+    }).join(",")).join("\r\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    link.download = "playledger-memberships.csv";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
   const account = accounts.find(a => a.id === id);
   return <section className="panel-card mb-6 p-5 text-xs text-zinc-300 space-y-4">
     <h2 className="text-base font-bold text-white">Membership payments</h2>
     <p>Each organization shares one balance across its centers. This manual ledger starts at zero. Razorpay history is shown separately. Entries do not change online checkout prices or transfer funds.</p>
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="flex flex-wrap items-center gap-4">
+      <strong className="text-orange-400">Due {total("due")}</strong>
+      <span>Received {total("received")}</span><span>Offers & waivers {total("offers")}</span>
+      <button type="button" disabled={!matches.length} className="ml-auto underline" onClick={download}>Export filtered CSV</button>
+    </div>
+    <div className="grid gap-3 md:grid-cols-3">
+      <select className={field} aria-label="Filter accounts" value={filter}
+        onChange={e => { setFilter(e.target.value); setId(""); }}>
+        <option value="all">All accounts</option><option value="due">Outstanding balance</option>
+        <option value="offers">Offers or waivers</option><option value="soon">Renews within 30 days</option>
+        <option value="past">Renewal date passed</option><option value="trial">Trial</option>
+        <option value="suspended">Suspended</option><option value="unpurchased">Unpurchased</option>
+      </select>
       <input className={field} aria-label="Search accounts" placeholder="Search center, organization, email or status" value={query}
         onChange={e => { setQuery(e.target.value); setId(""); }} />
       <select className={field} aria-label="Billing account" value={id} onChange={e => setId(e.target.value)}>
         <option value="">Choose account ({matches.length})</option>
-        {matches.map(a => <option key={a.id} value={a.id}>{a.organization.name} · {a.organization.contactEmail} · {a.status}</option>)}
+        {matches.map(a => <option key={a.id} value={a.id}>{a.organization.name} · {money(a.billing.due)} due · {a.organization.contactEmail} · {a.status}</option>)}
       </select>
     </div>
     {account && <AccountLedger key={id} account={account} centers={names(account)} system={role === "SYSTEM_ADMIN"} />}

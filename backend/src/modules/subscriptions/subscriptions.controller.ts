@@ -33,8 +33,8 @@ export class SubscriptionsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
-  getSubscriptions() {
-    return this.subscriptions.getPlatformSubscriptions();
+  getSubscriptions(@CurrentPlatformPrincipal() actor: PlatformPrincipal) {
+    return this.subscriptions.getPlatformSubscriptions(actor);
   }
 
   @Post(':id/status')

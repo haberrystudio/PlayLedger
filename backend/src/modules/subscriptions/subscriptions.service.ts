@@ -123,8 +123,8 @@ export class SubscriptionsService {
     return [MEMBERSHIP_PLANS.single, MEMBERSHIP_PLANS.owner];
   }
 
-  async getPlatformSubscriptions() {
-    return this.prisma.subscription.findMany({
+  async getPlatformSubscriptions(actor?: { role: string }) {
+    const accounts = await this.prisma.subscription.findMany({
       include: {
         organization: {
           select: { name: true, slug: true, contactEmail: true, status: true },
@@ -132,6 +132,24 @@ export class SubscriptionsService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    if (!actor || !['SYSTEM_ADMIN', 'BILLING_OPS'].includes(actor.role)) return accounts;
+    const totals = await this.prisma.$queryRaw<Array<{
+      id: string; due: number; received: number; offers: number;
+    }>>`
+      SELECT e."subscriptionId" AS id,
+        sum(CASE WHEN e.kind = 'charge' THEN e.amount ELSE -e.amount END)::float8 AS due,
+        sum(CASE WHEN e.kind = 'payment' THEN e.amount ELSE 0 END)::float8 AS received,
+        sum(CASE WHEN e.kind = 'offer' THEN e.amount ELSE 0 END)::float8 AS offers
+      FROM membership_entries e
+      WHERE e.kind <> 'reverse' AND NOT EXISTS (
+        SELECT 1 FROM membership_entries r WHERE r.target = e.id
+      )
+      GROUP BY e."subscriptionId"
+    `;
+    const byId = new Map(totals.map(row => [row.id, row]));
+    return accounts.map(account => ({
+      ...account, billing: byId.get(account.id) ?? { due: 0, received: 0, offers: 0 },
+    }));
   }
 
   private authorize(actor: { role: string }) {

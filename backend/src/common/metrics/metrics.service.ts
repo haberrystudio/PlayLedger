@@ -13,6 +13,7 @@ export class MetricsService {
   private readonly routes = new Map<string, RouteLatencyStats>();
   private failedPaymentReconciliations = 0;
 
+  private readonly recentFailures: {at:string; route:string; status:number; durationMs:number}[]=[];
   private readonly sink = process.env.PLAYLEDGER_METRICS_URL;
   private readonly timer = this.sink?.startsWith('https://') ? setInterval(()=>void this.publish(),30000).unref() : undefined;
   onModuleDestroy() { if(this.timer) clearInterval(this.timer); }
@@ -33,7 +34,11 @@ export class MetricsService {
       this.routes.set(routeKey, entry);
     }
     entry.count += 1;
-    if (statusCode >= 500) entry.errorCount += 1;
+    if (statusCode >= 500) {
+      entry.errorCount += 1;
+      this.recentFailures.unshift({at:new Date().toISOString(),route:routeKey,status:statusCode,durationMs});
+      if (this.recentFailures.length>50) this.recentFailures.pop();
+    }
     entry.totalMs += durationMs;
     if (durationMs > entry.maxMs) entry.maxMs = durationMs;
     entry.samples.push(durationMs);
@@ -65,6 +70,7 @@ export class MetricsService {
     return {
       failedPaymentReconciliations: this.failedPaymentReconciliations,
       routes: routeMetrics,
+      failures:this.recentFailures.slice(),
     };
   }
 }

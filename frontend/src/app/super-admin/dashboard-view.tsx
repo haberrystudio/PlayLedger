@@ -329,6 +329,7 @@ export function DashboardView({
   const handleResolveSync = (deviceId: string) => {
     startTransition(async () => {
       try {
+        if (!window.confirm("Have you checked the counter history and corrected the conflict? Retry will revalidate the original transaction.")) return;
         await resolveDeviceSyncAction(deviceId);
         notify("ok", "Retry requested. Check again after the next heartbeat.");
       } catch (err: any) {
@@ -1498,6 +1499,7 @@ export function DashboardView({
                   try{setHealth(await metricsAction());}catch{notify("err","Metrics unavailable");}
                 })}>Refresh API performance and failures</button>
                 {health && <div className="mt-3 max-h-56 overflow-auto"><p>Database failures {health.databasePool.failedQueries} · Failed onboarding payments {health.failedOnboardingPayments}</p>
+                  {health.api.failures?.map((f:any,i:number)=><p key={i} className="py-1 text-amber-400">{new Date(f.at).toLocaleString()} · {f.route} · HTTP {f.status} · {f.durationMs} ms</p>)}
                   {Object.entries(health.api.routes).map(([k,v]:[string,any])=><p key={k} className="py-1">{k} · {v.count} requests · {v.errorCount} server errors · p95 {v.p95Ms} ms</p>)}</div>}
               </section>
               {erroredDevices.length > 0 && (

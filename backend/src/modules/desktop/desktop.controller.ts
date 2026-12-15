@@ -43,7 +43,7 @@ export class DesktopController {
   }
 
   @Post('heartbeat')
-  async heartbeat(@Body() body: {lease:{payload:string;signature:string}; version:string; channel:string; pending:number; blocked:boolean},
+  async heartbeat(@Body() body: {lease:{payload:string;signature:string}; version:string; channel:string; pending:number; blocked:boolean; eventId?:string},
     @CurrentCenterPrincipal() user: CenterPrincipal) {
     const lease = body?.lease;
     if (!lease?.payload || !lease.signature ||
@@ -62,7 +62,7 @@ export class DesktopController {
       where:{machineId,venueId,status:{not:'revoked'},lastSyncStatus:device.lastSyncStatus},
       data:{lastHeartbeatAt:new Date(),appVersion:String(body.version).slice(0,30),status:'healthy',
         lastSyncStatus:body.blocked?'unresolved_error':pending?'pending':'ok',
-        syncErrorMsg:pending ? pending+' pending on counter' : null},
+        syncErrorMsg:pending ? pending+' pending on counter'+(body.eventId && uuid.test(body.eventId)?' · '+body.eventId:'') : null},
     });
     if (!changed.count) throw new ConflictException('Device state changed');
     const release = await this.db.release.findFirst({where:{channel:body.channel==='pilot'?'pilot':'stable',platform:'windows_x64'},

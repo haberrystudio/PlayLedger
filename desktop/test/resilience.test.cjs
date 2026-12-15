@@ -86,6 +86,29 @@ if(process.argv[2]==='crash'){
     assert.ok(!g.hasPending());
     assert.equal(g.history().length,250);
   });
+  test('managed conflicts remain pending until the website requests a retry',async t=>{
+    const original=global.fetch;
+    let denied=true,approved=false;
+    const {conf}=fixture(':memory:',event=>denied ?
+      Response.json({message:'Changed stock'},{status:409}) : Response.json({id:event.id}));
+    const cloud=global.fetch;
+    global.fetch=async (url,init)=>url.pathname.endsWith('/heartbeat')?Response.json({retry:approved}):cloud(url,init);
+    const g=createGateway(conf);
+    t.after(()=>{g.close();global.fetch=original;});
+    const read=()=>g.run('dashboard','token','GET');
+    await read();
+    await g.run('inventory/products/p/adjust','token','POST','{"qty":1}');
+    denied=false;
+    await read();
+    assert.equal(g.hasPending(),true);
+    assert.equal(g.history()[0].state,'Failed');
+    approved=true;
+    await read();
+    assert.equal(g.hasPending(),false);
+    assert.equal(g.history()[0].state,'Completed');
+    await g.run('logout','token','POST');
+    assert.deepEqual(g.history(),[]);
+  });
   test('disconnected printer returns a recoverable error without resubmitting',async()=>{
     const errors=[];
     let calls=0;

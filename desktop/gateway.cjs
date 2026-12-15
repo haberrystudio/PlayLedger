@@ -199,7 +199,8 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
     current = auth;
     if (managed && cache.lease && (Date.now()-lastBeat>25000 || cache.blocked || cache.revoked)) {
       const beat = await cloud('desktop/heartbeat',auth,'POST',JSON.stringify({
-        lease:cache.lease,version,channel,pending:cache.queue.length,blocked:!!cache.blocked
+        lease:cache.lease,version,channel,pending:cache.queue.length,blocked:!!cache.blocked,
+        eventId:cache.queue[0]?.event.id
       })).catch(()=>null);
       if (beat?.status===403 || beat?.status===401) {
         cache.revoked=true;
@@ -342,7 +343,9 @@ function createGateway({ file, api, publicKey, version, safeStorage, status, cha
         if ([401,403].includes(probe.status)) forget(account(auth));
         return probe;
       }
-      const live = await probe.json();
+      let live;
+      try { live = await probe.json(); }
+      catch { return disconnected(auth,path,method,body); }
       if (scope(live) !== key) {
         forget(account(auth));
         return unavailable('Center changed. Refresh first.');

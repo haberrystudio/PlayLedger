@@ -1,0 +1,10 @@
+const fs = require('node:fs');
+const { generateKeyPairSync } = require('node:crypto');
+const path = require('node:path');
+const target = path.join(require('node:os').homedir(), 'playledger-counter.env');
+if (fs.existsSync(target) || fs.existsSync('config.json')) throw Error('Existing key or config found. Reuse it instead of rotating keys.');
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const secret = privateKey.export({format:'pem', type:'pkcs8'});
+fs.writeFileSync(target, 'DESKTOP_SIGNING_KEY=' + Buffer.from(secret).toString('base64') + '\n', { mode:0o600, flag:'wx' });
+fs.writeFileSync('config.json', JSON.stringify({ api:'http://127.0.0.1:5000', publicKey:publicKey.export({format:'pem', type:'spki'}), updates:'' }, null, 2), {flag:'wx'});
+console.log('Private development environment written outside the repository:', target);

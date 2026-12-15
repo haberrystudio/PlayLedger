@@ -1,0 +1,42 @@
+name: Windows counter checks
+on:
+  push:
+    branches: [feature/desktop-app]
+    paths: ['desktop/**', 'backend/src/modules/desktop/**', '.github/workflows/desktop-check.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify API build
+        working-directory: backend
+        run: |
+          npm ci
+          npm run build
+        env:
+          DATABASE_URL: postgresql://localhost:5432/playledger_test
+      - name: Install counter dependencies
+        working-directory: desktop
+        run: npm install
+      - name: Run counter tests
+        working-directory: desktop
+        run: npm test
+      - name: Package unsigned Windows installer for verification
+        working-directory: desktop
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlayLedger-Windows-Development
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 5

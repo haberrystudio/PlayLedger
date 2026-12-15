@@ -1,0 +1,8 @@
+node_modules/
+dist/
+renderer/
+stage/
+counter.cjs
+config.json
+*.pem
+*.env

@@ -1,3 +1,4 @@
+import { DesktopController } from './modules/desktop/desktop.controller';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -53,7 +54,7 @@ import { UsersModule } from './modules/users/users.module';
     ExpensesModule,
     ReportsModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, DesktopController],
   providers: [AppService],
 })
 export class AppModule {}

@@ -18,6 +18,19 @@ import { SubscriptionsService } from './subscriptions.service';
 export class SubscriptionsController {
   constructor(private readonly subscriptions: SubscriptionsService) {}
 
+  @Get(':id/ledger')
+  @Header('Cache-Control', 'no-store')
+  ledger(@Param('id') id: string, @CurrentPlatformPrincipal() actor: PlatformPrincipal) {
+    return this.subscriptions.ledger(id, actor);
+  }
+
+  @Post(':id/ledger')
+  @Header('Cache-Control', 'no-store')
+  post(@Param('id') id: string, @Body() body: Record<string, unknown>,
+    @CurrentPlatformPrincipal() actor: PlatformPrincipal) {
+    return this.subscriptions.post(id, body, actor);
+  }
+
   @Get()
   @Header('Cache-Control', 'no-store')
   getSubscriptions() {

@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { signOut } from "./sign-out";
+import { MembershipBilling } from "./membership-billing";
 import { Sidebar } from "./components/sidebar";
 import {
   createOrganizationAction,
@@ -1173,6 +1174,9 @@ export function DashboardView({
                 </p>
               </div>
 
+              {["SYSTEM_ADMIN", "BILLING_OPS"].includes(overview.role) && (
+                <MembershipBilling accounts={subscriptions} venues={venues} role={overview.role} />
+              )}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
                 {subscriptions.map((sub: any) => (
                   <div

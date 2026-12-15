@@ -960,6 +960,9 @@ export class PlatformService {
       password?: string;
     };
 
+    if (target.id === actor.id && input.role && input.role !== actor.role) {
+      throw new BadRequestException('Another system administrator must change your role.');
+    }
     if (input.enabled === false && target.id === actor.id) {
       throw new BadRequestException('You cannot disable your own active admin account.');
     }

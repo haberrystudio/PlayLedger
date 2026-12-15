@@ -1,11 +1,27 @@
 name: Windows counter checks
 on:
   push:
-    branches: [feature/desktop-app]
-    paths: ['desktop/**', 'backend/src/modules/desktop/**', '.github/workflows/desktop-check.yml']
+    branches: [feature/desktop-app, feature/launch-readiness, master]
+    paths: ['desktop/**', 'backend/**', 'frontend/**', '.github/workflows/desktop-check.yml']
 permissions:
   contents: read
 jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: frontend
+      - run: npm ci && npm test -- --runInBand
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://localhost:5432/playledger_test
   desktop:
     runs-on: windows-latest
     timeout-minutes: 25
@@ -25,7 +41,7 @@ jobs:
           DATABASE_URL: postgresql://localhost:5432/playledger_test
       - name: Install counter dependencies
         working-directory: desktop
-        run: npm install
+        run: npm ci
       - name: Run counter tests
         working-directory: desktop
         run: npm test

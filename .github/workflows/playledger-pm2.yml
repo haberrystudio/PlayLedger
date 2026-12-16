@@ -1,0 +1,71 @@
+name: PlayLedger backend CI and PM2 release
+on:
+  push:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: playledger-pm2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+    env:
+      DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install, test and compile
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install prisma db push --skip-generate
+          npm test -- --runInBand
+          npm run build
+      - name: Package Node, PM2, Prisma and compiled app
+        run: |
+          npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+          mkdir -p release/bin release/tools
+          cp "$(command -v node)" release/bin/node
+          npm install --prefix release/tools --ignore-scripts --no-audit --no-fund pm2@6.0.14
+          cp ../deploy/pm2/{ecosystem.config.js,verify.sh} release/
+          mv dist node_modules release/
+          tar -czf backend.tar.gz -C release .
+      - name: Start the packaged API and worker and verify database connectivity
+        run: |
+          cd release
+          export PATH="$PWD/bin:$PATH" PM2_HOME="$RUNNER_TEMP/pm2"
+          node tools/node_modules/pm2/bin/pm2-runtime start ecosystem.config.js > "$RUNNER_TEMP/pm2.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; wait "$pid" || true' EXIT
+          bash verify.sh || { tail -80 "$RUNNER_TEMP/pm2.log"; exit 1; }
+          grep -q worker.started "$RUNNER_TEMP/pm2.log"
+          if test -f ../../deploy/pm2/setup.sh; then
+            bash -n ../../deploy/pm2/setup.sh
+            python3 -m py_compile ../../deploy/pm2/pull.py
+          fi
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: playledger-${{ github.sha }}
+          path: backend/backend.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

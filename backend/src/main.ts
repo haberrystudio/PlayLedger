@@ -14,5 +14,4 @@ async function bootstrap() {
   app.useGlobalInterceptors(app.get(RequestContextInterceptor));
   await app.listen(env.port, env.host);
 }
-
 bootstrap();

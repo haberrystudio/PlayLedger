@@ -29,7 +29,7 @@ restore() {
       docker rm -f "$name" 2>/dev/null
       docker rename "$name.previous" "$name"
       docker start "$name"
-    elif [[ $(docker inspect -f '{{.Id}}' "$name" 2>/dev/null) == "$candidate"* && -n "$candidate" ]]; then
+    elif [[ "$started" == yes ]]; then
       docker rm -f "$name"
     fi
   done
@@ -38,7 +38,7 @@ restore() {
 for name in "$api" "$worker"; do
   docker rm -f "$name.previous" 2>/dev/null || true
 done
-candidate=''
+started=no
 trap restore ERR INT TERM
 for name in "$api" "$worker"; do
   if docker inspect "$name" >/dev/null 2>&1; then
@@ -47,7 +47,8 @@ for name in "$api" "$worker"; do
   fi
 done
 opts=(--restart unless-stopped --env-file "$config" -e HOST=0.0.0.0 -e PORT=4000 --log-opt max-size=5m --log-opt max-file=2)
-candidate=$(docker run -d --name "$api" "${opts[@]}" -p 127.0.0.1:4000:4000 "$image")
+started=yes
+docker run -d --name "$api" "${opts[@]}" -p 127.0.0.1:4000:4000 "$image"
 ready=false
 for i in {1..30}; do
   if curl -fsS --max-time 4 http://127.0.0.1:4000/health 2>/dev/null | python3 -c 'import json,sys; h=json.load(sys.stdin);sys.exit(0 if h["databasePool"]["connected"] and h["outbox"] is not None else 1)' 2>/dev/null; then
@@ -59,6 +60,7 @@ done
 "$ready"
 docker run -d --name "$worker" "${opts[@]}" "$image" node dist/worker.js
 sleep 8
+docker logs "$worker" 2>&1 | grep "worker.started" >/dev/null
 test "$(docker inspect -f '{{.State.Running}}:{{.RestartCount}}' "$worker")" = true:0
 if [[ -f runtime.env ]]; then install -m 600 runtime.env "$envfile.new"; mv "$envfile.new" "$envfile"; fi
 trap - ERR INT TERM

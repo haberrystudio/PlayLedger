@@ -1,0 +1,111 @@
+name: PlayLedger backend CI and PM2 release
+on:
+  push:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: playledger-pm2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+        shell: bash
+    env:
+      DATABASE_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install, test and compile
+        run: |
+          npm ci --no-audit --no-fund
+          npx --no-install prisma db push --skip-generate
+          npm test -- --runInBand
+          npm run build
+      - name: Package Node, PM2, Prisma and compiled app
+        run: |
+          npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+          mkdir -p release/bin release/tools
+          cp "$(command -v node)" release/bin/node
+          npm install --prefix release/tools --ignore-scripts --no-audit --no-fund pm2@6.0.14
+          cp ../deploy/pm2/{ecosystem.config.js,verify.sh} release/
+          mv dist node_modules release/
+          tar -czf backend.tar.gz -C release .
+      - name: Start the packaged API and worker and verify database connectivity
+        run: |
+          cd release
+          export PATH="$PWD/bin:$PATH" PM2_HOME="$RUNNER_TEMP/pm2"
+          node tools/node_modules/pm2/bin/pm2-runtime start ecosystem.config.js > "$RUNNER_TEMP/pm2.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; wait "$pid" || true' EXIT
+          bash verify.sh || { tail -80 "$RUNNER_TEMP/pm2.log"; exit 1; }
+          grep -q worker.started "$RUNNER_TEMP/pm2.log"
+          if test -f ../../deploy/pm2/setup.sh; then
+            bash -n ../../deploy/pm2/setup.sh
+            python3 -m py_compile ../../deploy/pm2/pull.py
+          fi
+      - name: Exercise systemd install and rollback on the disposable runner
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir "$RUNNER_TEMP/smoke"
+          cp ../deploy/pm2/{setup.sh,pull.py} "$RUNNER_TEMP/smoke/"
+          zip -0q /tmp/pm2-success.zip backend.tar.gz
+          echo 'exit 1' > release/verify.sh
+          tar -czf /tmp/backend.tar.gz -C release .
+          (cd /tmp && zip -0q pm2-broken.zip backend.tar.gz)
+          cd "$RUNNER_TEMP/smoke"
+          sed -i '/^if __name__/,$d' pull.py
+          cat >> pull.py <<'PY'
+          # Substitute only GitHub responses. Use the actual service and archive installer.
+          bad = Path('/tmp/test-broken').exists()
+          sha = ('b' if bad else 'a') * 40
+          fixture = Path('/tmp/pm2-broken.zip' if bad else '/tmp/pm2-success.zip')
+          def fetch(path, output=None):
+              if output:
+                  shutil.copyfile(fixture, output)
+              elif path.startswith('workflows/'):
+                  return {'workflow_runs':[dict(id=int(bad)+1, run_attempt=1, head_sha=sha,
+                      event='push', head_branch='master', conclusion='success', head_repository={'full_name':repo})]}
+              else:
+                  return {'artifacts':[dict(id=1, name='playledger-'+sha, expired=False,
+                      digest='sha256:'+hashlib.sha256(fixture.read_bytes()).hexdigest())]}
+          main()
+          PY
+          sudo install -d -m 700 /etc/playledger
+          echo dummy | sudo tee /etc/playledger/github-token >/dev/null
+          echo "DATABASE_URL=$DATABASE_URL" | sudo tee /etc/playledger/backend.env >/dev/null
+          trap 'sudo journalctl -u playledger-pull -u playledger --no-pager -n 50' ERR
+          sudo bash setup.sh
+          sudo systemctl stop playledger-pull.timer
+          test "$(readlink /opt/playledger/current)" = "/opt/playledger/$(printf 'a%.0s' {1..40})"
+          touch /tmp/test-broken
+          if sudo systemctl start playledger-pull; then exit 1; fi
+          sudo test -f /opt/playledger/failed
+          test "$(readlink /opt/playledger/current)" = "/opt/playledger/$(printf 'a%.0s' {1..40})"
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:4000/health
+          sudo systemctl stop playledger
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: playledger-${{ github.sha }}
+          path: backend/backend.tar.gz
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

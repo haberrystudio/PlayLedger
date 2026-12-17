@@ -116,6 +116,34 @@ function TextPlane({
 /* Low-poly models                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Heavier corners and a light fill, so a station is easy to find while moving it. */
+function EditFrame({ w, d, color, picked }: { w: number; d: number; color: string; picked?: boolean }) {
+  const len = Math.min(w, d) * 0.3;
+  const t = 0.2;
+  return (
+    <group>
+      <mesh position={[0, 0.026, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[w, d]} />
+        <meshBasicMaterial color={color} transparent opacity={picked ? 0.3 : 0.14} depthWrite={false} toneMapped={false} />
+      </mesh>
+      {[-1, 1].flatMap((sx) =>
+        [-1, 1].map((sz) => (
+          <group key={`${sx}${sz}`} position={[(sx * w) / 2, 0.07, (sz * d) / 2]}>
+            <mesh position={[(-sx * (len - t)) / 2, 0, 0]}>
+              <boxGeometry args={[len, 0.06, t]} />
+              <meshBasicMaterial color={color} toneMapped={false} />
+            </mesh>
+            <mesh position={[0, 0, (-sz * (len - t)) / 2]}>
+              <boxGeometry args={[t, 0.06, len]} />
+              <meshBasicMaterial color={color} toneMapped={false} />
+            </mesh>
+          </group>
+        )),
+      )}
+    </group>
+  );
+}
+
 function NeonFrame({ w, d, color, intensity = 1.6 }: { w: number; d: number; color: string; intensity?: number }) {
   const t = 0.09;
   const h = 0.05;
@@ -811,6 +839,7 @@ function StationNode({
         <meshStandardMaterial color={hovered ? "#232326" : "#161618"} roughness={0.9} />
       </mesh>
       <NeonFrame w={w} d={d} color={picked ? "#ffffff" : color} intensity={hovered || picked ? 1.6 : 0.8} />
+      {drag && <EditFrame w={w} d={d} color={picked ? "#ffffff" : color} picked={picked} />}
 
       {kind === "pc" && <PcModel live={live} accent={screenColor} player={playerColor} />}
       {kind === "console" && <ConsoleModel live={live} accent={screenColor} player={playerColor} />}
@@ -945,7 +974,7 @@ function cleanOutline(raw: unknown): Pt[] | null {
 }
 
 /** The floor, drawn from the outline: a slab, a glowing edge and a low wall along every side. */
-function FloorShape({ points }: { points: Pt[] }) {
+function FloorShape({ points, editing }: { points: Pt[]; editing?: boolean }) {
   const geo = useMemo(() => {
     const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(toWorldX(p.x), -toWorldZ(p.y))));
     return new THREE.ShapeGeometry(shape);
@@ -958,8 +987,21 @@ function FloorShape({ points }: { points: Pt[] }) {
       <mesh geometry={geo} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]} receiveShadow>
         <meshStandardMaterial color="#262838" roughness={0.8} side={THREE.DoubleSide} />
       </mesh>
-      <Line points={loop} color="#a3a4ff" lineWidth={3} />
-      {points.map((p, i) => {
+      {editing ? (
+        // While editing, an orange line with a soft halo replaces the wall, which would cover it.
+        <>
+          {[
+            [22, 0.1],
+            [12, 0.25],
+            [5, 1],
+          ].map(([width, opacity]) => (
+            <Line key={width} points={loop} color="#ff5a1f" lineWidth={width} transparent opacity={opacity} depthWrite={false} toneMapped={false} />
+          ))}
+        </>
+      ) : (
+        <Line points={loop} color="#a3a4ff" lineWidth={3} />
+      )}
+      {!editing && points.map((p, i) => {
         const q = points[(i + 1) % points.length];
         const ax = toWorldX(p.x);
         const az = toWorldZ(p.y);
@@ -999,32 +1041,44 @@ function ShapeHandles({
       {points.map((p, i) => {
         const q = points[(i + 1) % points.length];
         return (
-          <mesh
+          <group
             key={`add${i}`}
             position={[toWorldX((p.x + q.x) / 2), 0.35, toWorldZ((p.y + q.y) / 2)]}
-            renderOrder={11}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              addAfter(i);
-            }}
           >
-            <sphereGeometry args={[0.32, 16, 12]} />
-            <meshBasicMaterial color="#7b7cf7" transparent opacity={0.85} depthTest={false} toneMapped={false} />
-          </mesh>
+            <mesh
+              renderOrder={11}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                addAfter(i);
+              }}
+            >
+              <sphereGeometry args={[0.42, 20, 14]} />
+              <meshBasicMaterial color="#7b7cf7" transparent depthTest={false} toneMapped={false} />
+            </mesh>
+            {[
+              [0.46, 0.1],
+              [0.1, 0.46],
+            ].map(([bw, bd]) => (
+              <mesh key={bw} position={[0, 0.45, 0]} renderOrder={11.5} raycast={() => null}>
+                <boxGeometry args={[bw, 0.02, bd]} />
+                <meshBasicMaterial color="#ffffff" transparent depthTest={false} toneMapped={false} />
+              </mesh>
+            ))}
+          </group>
         );
       })}
       {points.map((p, i) => (
-        <mesh
-          key={`c${i}`}
-          position={[toWorldX(p.x), 0.4, toWorldZ(p.y)]}
-          renderOrder={12}
-          onPointerDown={(e) => down(e, i)}
-          onPointerMove={move}
-          onPointerUp={up}
-        >
-          <sphereGeometry args={[0.55, 20, 14]} />
-          <meshBasicMaterial color={picked === i ? "#ffffff" : "#ff5a1f"} depthTest={false} toneMapped={false} />
-        </mesh>
+        <group key={`c${i}`} position={[toWorldX(p.x), 0.4, toWorldZ(p.y)]}>
+          {/* white ring behind the dot */}
+          <mesh renderOrder={12} raycast={() => null}>
+            <sphereGeometry args={[0.72, 24, 16]} />
+            <meshBasicMaterial color={picked === i ? "#ff5a1f" : "#ffffff"} transparent depthTest={false} toneMapped={false} />
+          </mesh>
+          <mesh renderOrder={13} onPointerDown={(e) => down(e, i)} onPointerMove={move} onPointerUp={up}>
+            <sphereGeometry args={[0.55, 20, 14]} />
+            <meshBasicMaterial color={picked === i ? "#ffffff" : "#ff5a1f"} transparent depthTest={false} toneMapped={false} />
+          </mesh>
+        </group>
       ))}
     </group>
   );
@@ -1711,7 +1765,7 @@ export function Arena3D({
         />
 
         <ArenaShell venueName={venueName} extentX={extent.x} extentZ={extent.z} walls={!shownOutline} />
-        {shownOutline && <FloorShape points={shownOutline} />}
+        {shownOutline && <FloorShape points={shownOutline} editing={arranging} />}
         {arranging && draft && (
           <ShapeHandles points={draft} picked={pickedCorner} down={cornerDrag.down} move={cornerDrag.move} up={cornerDrag.up} addAfter={addCornerAfter} />
         )}
@@ -1806,7 +1860,7 @@ export function Arena3D({
       {arranging ? (
         <>
           <p className="pl-arena-tip">
-            {draft ? "Drag the orange dots to shape the floor. Tap a blue dot to add a corner." : "Drag a station or the billing counter to where it is in your shop."}
+            {draft ? "Drag the orange dots to shape the floor. Tap a + to add a corner." : "Drag a station or the billing counter to where it is in your shop."}
           </p>
           <div className="pl-arena-cams is-arrange is-shape" role="toolbar" aria-label="Floor shape">
             {draft ? (

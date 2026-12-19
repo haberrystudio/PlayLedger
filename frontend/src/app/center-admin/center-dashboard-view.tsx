@@ -987,6 +987,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   <FloorMap
                     stations={stations}
                     floorPlan={center.floorPlan}
+                    layoutKey={center.id}
                     card={(st: any) => {
                       const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
                       const sess = st.sessions?.[0];

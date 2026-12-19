@@ -53,6 +53,8 @@ const PAD = 24; // empty floor kept around everything, in floor-plan px
 const STEP = 10; // nudges snap to this, in floor-plan px
 const MIN_SCALE = 1.2; // on screen px per floor-plan px: below this the map scrolls sideways
 const MAX_SCALE = 2.4;
+const MAX_GROW = 1.4; // how much bigger than its 3D footprint a card may get
+const GROW_GAP = 8; // space kept between neighbouring cards, in floor-plan px
 
 type Box = { x: number; y: number; w: number; h: number };
 type Offsets = Record<string, [number, number]>;
@@ -138,7 +140,14 @@ export function FloorMap({
     const across = squeeze(spans.map((b) => [b.x, b.x + b.w]));
     const down = squeeze(spans.map((b) => [b.y, b.y + b.h]));
     const fit = (b: Box): Box => ({ x: across(b.x), y: down(b.y), w: across(b.x + b.w) - across(b.x), h: down(b.y + b.h) - down(b.y) });
-    const cards = rawCards.map((c) => ({ ...c, ...fit(c) }));
+    const fitted = rawCards.map((c) => ({ ...c, ...fit(c) }));
+    // Cards grow around their centre, all by the same amount, as far as the closest neighbours
+    // allow, so the floor looks fuller without moving anything.
+    const grown = (b: Box, g: number): Box => ({ x: b.x - ((g - 1) * b.w) / 2, y: b.y - ((g - 1) * b.h) / 2, w: b.w * g, h: b.h * g });
+    const clash = (a: Box, b: Box) => a.x < b.x + b.w + GROW_GAP && b.x < a.x + a.w + GROW_GAP && a.y < b.y + b.h + GROW_GAP && b.y < a.y + a.h + GROW_GAP;
+    let g = MAX_GROW;
+    while (g > 1 && fitted.some((a, i) => fitted.some((b, j) => j > i && clash(grown(a, g), grown(b, g))))) g -= 0.025;
+    const cards = fitted.map((c) => ({ ...c, ...grown(c, Math.max(1, g)) }));
     const zones = rawZones.map((z) => ({ ...z, ...fit(z) }));
     const desk = rawDesk ? fit(rawDesk) : undefined;
     const everything: Box[] = [...cards, ...zones, ...(desk ? [desk] : [])];

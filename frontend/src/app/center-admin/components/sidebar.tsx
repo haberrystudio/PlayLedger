@@ -84,7 +84,7 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessio
   const settings = { id: "Center Settings", label: "Settings", icon: "settings" };
 
   return (
-    <aside className="lx-rail" aria-label={`${centerName} menu`}>
+    <aside className="lx-rail" data-pinned="true" aria-label={`${centerName} menu`}>
       <div className="lx-brand">
         <div className="lx-mark" aria-hidden="true">P</div>
         <strong>{centerName}</strong>

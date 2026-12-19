@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -42,7 +42,9 @@ import {
 } from "./actions";
 import { Card, Field, PageHead } from "./components/manage-ui";
 import GameArt, { gameColour as colourFor } from "./components/game-art";
-import { FloorMap } from "./components/floor-map";
+import { FloorMap, StateGlyph } from "./components/floor-map";
+import { useTimeUpAlerts } from "./components/time-alerts";
+import { GAME_CATALOG, GAME_CATEGORIES, searchGameTypes, suggestStationName, type GameCategory } from "./components/game-catalog";
 import { SessionPanel } from "./components/session-panel";
 
 const Arena3D = dynamic(() => import("./components/arena-3d").then((m) => m.Arena3D), {
@@ -136,6 +138,9 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const [activeNav, setActiveNav] = useState("Live Floor");
   const [liveViewMode, setLiveViewMode] = useState<"grid" | "3d">("grid");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // The "sessions need a check" list starts folded so it never pushes the floor off the screen.
+  const [attnOpen, setAttnOpen] = useState(false);
+  const timeAlerts = useTimeUpAlerts(stations, nowMs);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -145,6 +150,24 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   >("all");
   const [typeFilter, setTypeFilter] = useState<string>("ALL");
   const [cardLayout, setCardLayout] = useState<"map" | "list">("map");
+  // "Still playing" snoozes a long-running session out of the check list for 2 hours (this device only)
+  const [snoozed, setSnoozed] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      setSnoozed(JSON.parse(window.localStorage.getItem("playledger.floor.snooze") ?? "{}"));
+    } catch {
+      /* unreadable storage: nothing is snoozed */
+    }
+  }, []);
+  const snoozeSession = (sessionId: string) => {
+    const next = { ...snoozed, [sessionId]: Date.now() + 2 * 3600 * 1000 };
+    setSnoozed(next);
+    try {
+      window.localStorage.setItem("playledger.floor.snooze", JSON.stringify(next));
+    } catch {
+      /* private mode: the snooze lasts until reload */
+    }
+  };
   // a phone is too narrow for the room shape
   useEffect(() => {
     if (window.matchMedia("(max-width: 760px)").matches) setCardLayout("list");
@@ -215,6 +238,25 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
+
+  // Keep several counter screens in step: reload the server data every 20s while this tab is
+  // visible, and as soon as the tab comes back to the front. Client state (forms, filters) is kept.
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = isPending;
+  }, [isPending]);
+  useEffect(() => {
+    const refresh = () => {
+      // Skip while a click is still being saved: it reloads the data itself.
+      if (!document.hidden && !busyRef.current) router.refresh();
+    };
+    const id = setInterval(refresh, 20000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [router]);
 
   const notify = (type: "ok" | "err", text: string) => {
     setToast({ type, text });
@@ -544,20 +586,27 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     });
   };
 
+  const [typeQuery, setTypeQuery] = useState("");
+  const [typeCategory, setTypeCategory] = useState<GameCategory | "All">("All");
+  const visibleTypes = searchGameTypes(typeQuery).filter((g) => typeCategory === "All" || g.category === typeCategory);
+
+  // Picking a game type fills in its usual prices and specs. A name is suggested only for new stations.
   const applyTypePreset = (presetType: string) => {
-    const presets: Record<string, { hr: number; half: number; specs: string }> = {
-      PS5: { hr: 240, half: 140, specs: "4K 120Hz TV • 2 DualSense" },
-      PS4: { hr: 160, half: 90, specs: "FHD TV • DualShock 4" },
-      Billiards: { hr: 360, half: 200, specs: "8ft Championship Slate Table" },
-      Carrom: { hr: 120, half: 70, specs: "Tournament Matte Board" },
-      PC: { hr: 200, half: 120, specs: "240Hz Gaming Rig" },
-      VR: { hr: 400, half: 220, specs: "Meta Quest / Room-scale VR" },
-    };
-    const p = presets[presetType];
+    const game = GAME_CATALOG.find((g) => g.type === presetType);
     setStationForm((prev) => ({
       ...prev,
       stationType: presetType,
-      ...(p ? { hourlyRateInr: p.hr, halfHourRateInr: p.half, specs: prev.specs || p.specs } : {}),
+      ...(game
+        ? {
+            hourlyRateInr: game.hourlyInr,
+            halfHourRateInr: game.halfHourInr,
+            specs: game.specs,
+            name:
+              !editingStation && (!prev.name.trim() || prev.name === suggestStationName(GAME_CATALOG.find((g) => g.type === prev.stationType), prev.stationType, stations.map((s: any) => s.name)))
+                ? suggestStationName(game, presetType, stations.map((s: any) => s.name))
+                : prev.name,
+          }
+        : {}),
     }));
   };
 
@@ -635,7 +684,10 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               </span>
             )}
             {isPending && (
-              <span className="text-[11px] text-orange-400 font-medium animate-pulse">Saving...</span>
+              <>
+                <span className="text-[11px] text-orange-400 font-medium animate-pulse">Saving...</span>
+                <div className="lx-busy" role="progressbar" aria-label="Saving" />
+              </>
             )}
 
             <div className="hidden sm:flex items-center gap-2 bg-zinc-900/80 border border-zinc-800 px-3 py-1.5 rounded-lg text-xs">
@@ -669,12 +721,12 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               <div className="lx-head">
                 <div className="min-w-0">
                   <h1>{center.name || "Live floor"}</h1>
-                  <p className="lx-stats">
-                    <span data-tone="free"><b>{kpis.readyStations}</b> free</span>
-                    <span><b>{kpis.occupiedStations}</b> playing</span>
-                    {kpis.pausedStations > 0 && <span data-tone="paused"><b>{kpis.pausedStations}</b> paused</span>}
-                    <span><b>₹{Number(kpis.todayRevenueInr).toLocaleString("en-IN")}</b> today</span>
-                  </p>
+                  <ul className="lx-stats" aria-label="Floor summary">
+                    <li data-tone="free"><StateGlyph state="ready" /><b>{kpis.readyStations}</b> free</li>
+                    <li data-tone="playing"><StateGlyph state="occupied" /><b>{kpis.occupiedStations}</b> playing</li>
+                    {kpis.pausedStations > 0 && <li data-tone="paused"><StateGlyph state="paused" /><b>{kpis.pausedStations}</b> paused</li>}
+                    <li data-tone="money"><b>₹{Number(kpis.todayRevenueInr).toLocaleString("en-IN")}</b> today</li>
+                  </ul>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <div className="period-toggle" role="group" aria-label="Floor view">
@@ -702,6 +754,15 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                       );
                     })}
                   </div>
+                  <button
+                    type="button"
+                    className="lx-group-btn"
+                    aria-pressed={timeAlerts.enabled}
+                    title="Beep and notify when a booked session runs out of time"
+                    onClick={() => void timeAlerts.toggle()}
+                  >
+                    {timeAlerts.enabled ? "Alerts on" : "Alerts off"}
+                  </button>
                   {groupRows().length > 1 && (
                     <button type="button" className="lx-group-btn" onClick={() => setGroupPicked([])}>
                       Group bill
@@ -722,24 +783,70 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
               {/* AWAITING PAYMENT QUICK BANNER */}
               {kpis.unpaidSlipsCount > 0 && (
-                <div className="lx-due mb-4 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs">
-                  <div>
-                    <span className="font-bold text-amber-300">
-                      {kpis.unpaidSlipsCount} bill{kpis.unpaidSlipsCount > 1 ? "s" : ""} awaiting payment
-                    </span>
-                    <span className="text-zinc-300 ml-2">
-                      Stations are already released for the next players.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveNav("Dues")}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500 text-black font-bold shrink-0"
-                  >
-                    Open Bills
+                <div className="lx-due">
+                  <p>
+                    <strong>{kpis.unpaidSlipsCount} bill{kpis.unpaidSlipsCount > 1 ? "s" : ""} awaiting payment</strong>
+                    <span>Stations are already released for the next players.</span>
+                  </p>
+                  <button type="button" onClick={() => setActiveNav("Dues")}>
+                    Open bills
                   </button>
                 </div>
               )}
+
+              {/* CHECK THESE: booked time is up, or a session has been open so long it may be forgotten */}
+              {(() => {
+                const LONG_SECONDS = 8 * 3600;
+                const span = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`);
+                type CheckRow = { st: any; sess: any; kind: "over" | "long"; weight: number; text: string };
+                const check = stations
+                  .flatMap((st: any): CheckRow[] => {
+                    const sess = st.sessions?.[0];
+                    if (!sess || (st.status !== "occupied" && st.status !== "paused")) return [];
+                    const timers = computeLiveTimers(sess, nowMs);
+                    const booked = sess.sessionMode !== "open" && sess.durationMinutes > 0;
+                    const over = booked && st.status === "occupied" ? timers.activeSeconds - sess.durationMinutes * 60 : 0;
+                    if (over > 0) return [{ st, sess, kind: "over" as const, weight: over + LONG_SECONDS * 100, text: `Over booked time by ${span(over)}` }];
+                    if (timers.wallSeconds >= LONG_SECONDS && !((snoozed[sess.id] ?? 0) > nowMs)) {
+                      const verb = st.status === "paused" ? "Paused, open for" : "Running";
+                      return [{ st, sess, kind: "long" as const, weight: timers.wallSeconds, text: `${verb} ${span(timers.wallSeconds)}, please check` }];
+                    }
+                    return [];
+                  })
+                  .sort((a: any, b: any) => b.weight - a.weight);
+                if (check.length === 0) return null;
+                return (
+                  <section className="lx-attn" aria-label="Sessions to check">
+                    <h2>
+                      <button type="button" className="lx-attn-toggle" aria-expanded={attnOpen} onClick={() => setAttnOpen((v) => !v)}>
+                        <StateGlyph state="over" />
+                        <span>{check.length} {check.length === 1 ? "session needs" : "sessions need"} a check</span>
+                        <small>
+                          {check.slice(0, 4).map((c: any) => c.st.name).join(", ")}
+                          {check.length > 4 ? ` +${check.length - 4}` : ""}
+                        </small>
+                        <i aria-hidden="true" />
+                      </button>
+                    </h2>
+                    {attnOpen && <ul>
+                      {check.map(({ st, sess, kind, text }: any) => (
+                        <li key={st.id}>
+                          <strong>{st.name}</strong>
+                          <span>{text}</span>
+                          {kind === "long" ? (
+                            <button type="button" onClick={() => snoozeSession(sess.id)}>Still playing</button>
+                          ) : (
+                            <button type="button" onClick={() => setDetailSession({ ...sess, station: st })}>Open</button>
+                          )}
+                          <button type="button" data-kind="main" disabled={isPending} onClick={() => (st.status === "paused" ? setDetailSession({ ...sess, station: st }) : handleStopSession(sess.id))}>
+                            {st.status === "paused" ? "Open to end" : "End & bill"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>}
+                  </section>
+                );
+              })()}
 
               {/* FILTERS */}
               <div className="lx-filters flex flex-wrap items-center justify-between gap-2 mb-4">
@@ -869,10 +976,10 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   })}
                 </nav>
                 <p className="lx-key" aria-label="What the card colours mean">
-                  <span data-state="ready"><i />Free</span>
-                  <span data-state="occupied"><i />Playing</span>
-                  <span data-state="over"><i />Time over</span>
-                  <span data-state="paused"><i />Paused</span>
+                  <span data-state="ready"><StateGlyph state="ready" />Free</span>
+                  <span data-state="occupied"><StateGlyph state="occupied" />Playing</span>
+                  <span data-state="over"><StateGlyph state="over" />Time over</span>
+                  <span data-state="paused"><StateGlyph state="paused" />Paused</span>
                 </p>
                 </>
                 )}
@@ -893,6 +1000,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                         word: words[state] ?? state,
                         time: state === "over" ? `+${formatDuration(-(left ?? 0))}` : formatDuration(left ?? timers.activeSeconds),
                         timeLabel: state === "over" ? "Over" : left !== null ? "Left" : "Played",
+                        progress: limit !== null ? timers.activeSeconds / limit : undefined,
+                        amount: `₹${estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule).toLocaleString("en-IN")}`,
                       };
                     }}
                     onPick={(st: any) => {
@@ -926,7 +1035,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                             ) : (
                               <strong>{st.name}</strong>
                             )}
-                            <span>{words[state] ?? state}</span>
+                            <span><StateGlyph state={state} />{words[state] ?? state}</span>
                           </div>
                           <div className="lx-tile-time">
                             {!timers ? (
@@ -1352,31 +1461,55 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: CREATE / EDIT CUSTOM STATION */}
       {isStationModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl text-xs">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">
-                {editingStation ? `Edit ${editingStation.name}` : "Create Custom Station"}
+                {editingStation ? `Edit ${editingStation.name}` : "Add a station"}
               </h2>
               <button type="button" onClick={() => setIsStationModalOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
             </div>
             <form onSubmit={handleSaveStation} className="space-y-3">
               <div>
-                <label className="text-zinc-300 font-medium block mb-1.5">Quick Station Presets</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {["PS5", "PS4", "Billiards", "Carrom", "PC", "VR"].map((preset) => (
+                <label className="text-zinc-300 font-medium block mb-1.5">What are you adding?</label>
+                <input
+                  type="search"
+                  value={typeQuery}
+                  onChange={(e) => setTypeQuery(e.target.value)}
+                  placeholder="Search: carrom, darts, badminton, bowling…"
+                  aria-label="Search game types"
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white mb-2"
+                />
+                <div className="lx-type-cats" role="tablist" aria-label="Game categories">
+                  {(["All", ...GAME_CATEGORIES] as const).map((c) => (
                     <button
-                      key={preset}
+                      key={c}
                       type="button"
-                      onClick={() => applyTypePreset(preset)}
-                      className={`px-2.5 py-1 rounded-md font-bold border transition ${
-                        stationForm.stationType === preset
-                          ? "bg-orange-500 text-white border-orange-500"
-                          : "bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800"
-                      }`}
+                      role="tab"
+                      aria-selected={typeCategory === c}
+                      onClick={() => setTypeCategory(c)}
+                      className="lx-type-cat"
                     >
-                      {preset}
+                      {c}
                     </button>
                   ))}
+                </div>
+                <div className="lx-type-grid" role="listbox" aria-label="Game types">
+                  {visibleTypes.map((g) => (
+                    <button
+                      key={g.type}
+                      type="button"
+                      role="option"
+                      aria-selected={stationForm.stationType === g.type}
+                      onClick={() => applyTypePreset(g.type)}
+                      className="lx-type-card"
+                    >
+                      <span className="lx-type-art" aria-hidden="true"><GameArt type={g.type} /></span>
+                      <span className="lx-type-name">{g.type}</span>
+                    </button>
+                  ))}
+                  {visibleTypes.length === 0 && (
+                    <p className="lx-type-empty">No match. Type your own name in “Custom Type” below.</p>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">

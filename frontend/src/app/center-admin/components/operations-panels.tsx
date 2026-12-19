@@ -60,7 +60,7 @@ export function BookingsQueuePanel({
     partySize: 2,
     startTime: localInput(1),
     endTime: localInput(2),
-    depositInr: 100,
+    depositInr: 0,
   });
   const [qForm, setQForm] = useState({
     customerName: "",
@@ -959,15 +959,15 @@ export function ShiftsCashPanel({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [floatInr, setFloatInr] = useState("");
-  const [movForm, setMovForm] = useState({ type: "cash_out" as "cash_in" | "cash_out" | "drop", amountInr: 500, reason: "" });
+  const [movForm, setMovForm] = useState({ type: "cash_out" as "cash_in" | "cash_out" | "drop", amountInr: 0, reason: "" });
   const [countedInr, setCountedInr] = useState("");
   const [handoverNotes, setHandoverNotes] = useState("");
 
   if (!openShift) {
     return (
       <div className="mg-narrow">
+        <PageHead title="Cash drawer" hint="Open the drawer before you take money." />
         <DailyDrawer />
-      <PageHead title="Cash drawer" hint="Open the drawer before you take money." />
         <Card title="Start a shift">
           <div className="mg-form">
             <Field label="Cash in the drawer now ₹" wide>
@@ -1000,8 +1000,8 @@ export function ShiftsCashPanel({
 
   return (
     <div>
-      <DailyDrawer />
       <PageHead title="Cash drawer" hint={`Shift open: ${openShift.cashierName}`} />
+      <DailyDrawer />
       <div className="mg-stats is-big">
         <Stat label="Cash that should be in the drawer" value={rs(expectedPaise)} tone="good" />
         <Stat label="Paid by UPI" value={rs(upiPaise)} />
@@ -1023,7 +1023,7 @@ export function ShiftsCashPanel({
             <button
               type="button"
               className="mg-btn is-main"
-              disabled={isPending}
+              disabled={isPending || !(movForm.amountInr > 0)}
               onClick={() =>
                 startTransition(async () => {
                   await recordCashMovementAction(openShift.id, {
@@ -1032,6 +1032,7 @@ export function ShiftsCashPanel({
                     reason: movForm.reason || "Counter drawer adjustment",
                   });
                   onNotify("ok", "Cash movement recorded.");
+                  setMovForm((f) => ({ ...f, amountInr: 0, reason: "" }));
                   router.refresh();
                 })
               }

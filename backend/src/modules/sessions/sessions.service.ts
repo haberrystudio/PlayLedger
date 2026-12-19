@@ -899,6 +899,11 @@ export class SessionsService {
                 wallSeconds: billing.wallSeconds,
                 pausedSeconds: billing.pausedSeconds,
                 activeSeconds: billing.activeSeconds,
+                // A bill opened earlier (for example when a drink was added) has no rates yet:
+                // store the session's rates so the slip shows what the player was charged.
+                hourlyRateInr: existing.hourlyRateInr,
+                halfHourRateInr: existing.halfHourRateInr,
+                billingRule: principal.venue.billingRule,
                 subtotalInr: toInrInt(subtotalPaise),
                 taxInr: toInrInt(taxPaise),
                 totalInr: toInrInt(totalPaise),

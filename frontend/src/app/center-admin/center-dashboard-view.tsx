@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { withDemoSessions } from "./demo-data";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -119,7 +120,18 @@ function estimateInr(activeSeconds: number, hourly: number, halfHour: number, ru
 
 export function CenterDashboardView({ data }: CenterDashboardProps) {
   const router = useRouter();
-  const { admin, center, kpis, stations, recentSessions, billingSlips } = data;
+  const { admin, center, recentSessions, billingSlips } = data;
+  // ?demo=1 shows sample live sessions for recordings and sales demos; nothing is saved.
+  const demoOn = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("demo") === "1",
+    () => false,
+  );
+  const [demoBase] = useState(() => Date.now());
+  const { kpis, stations } = useMemo(
+    () => (demoOn ? withDemoSessions(data.stations, data.kpis, demoBase) : { kpis: data.kpis, stations: data.stations }),
+    [demoOn, demoBase, data.stations, data.kpis],
+  );
   const centers = data.centers ?? [
     {
       id: center.id,
@@ -140,7 +152,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   // The "sessions need a check" list starts folded so it never pushes the floor off the screen.
   const [attnOpen, setAttnOpen] = useState(false);
-  const timeAlerts = useTimeUpAlerts(stations, nowMs);
+  const timeAlerts = useTimeUpAlerts(data.stations, nowMs); // real sessions only, so a demo never beeps
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
 
@@ -802,7 +814,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                 const check = stations
                   .flatMap((st: any): CheckRow[] => {
                     const sess = st.sessions?.[0];
-                    if (!sess || (st.status !== "occupied" && st.status !== "paused")) return [];
+                    if (!sess || sess.demo || (st.status !== "occupied" && st.status !== "paused")) return []; // sample sessions never raise a check
                     const timers = computeLiveTimers(sess, nowMs);
                     const booked = sess.sessionMode !== "open" && sess.durationMinutes > 0;
                     const over = booked && st.status === "occupied" ? timers.activeSeconds - sess.durationMinutes * 60 : 0;
@@ -987,6 +999,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   <FloorMap
                     stations={stations}
                     floorPlan={center.floorPlan}
+                    layoutKey={center.id}
                     card={(st: any) => {
                       const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
                       const sess = st.sessions?.[0];
@@ -1626,7 +1639,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {detailSession && (() => {
         // read the live copy, so added items and extra time show at once
         const station = stations.find((s: any) => s.sessions?.[0]?.id === detailSession.id);
-        if (!station) return null;
+        if (!station || (station.sessions?.[0] as any)?.demo) return null; // sample sessions have no bill to open
         const sess: any = station.sessions?.[0];
         const timers = computeLiveTimers(sess, nowMs);
         const limit = sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;

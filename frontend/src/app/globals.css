@@ -1833,15 +1833,15 @@ body:has(.lx) { overflow-x: clip; overflow-y: visible; }
 .lx .lx-map-plan[data-editing="true"] .lx-card:hover { transform: none; }
 
 .lx .lx-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.lx .lx-card-ico { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--chip) 35%, transparent), color-mix(in srgb, var(--chip) 8%, transparent) 70%); border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent); }
-.lx .lx-card-ico .lx-art { display: block; width: 40px; height: 40px; object-fit: contain; }
+.lx .lx-card-ico { flex: none; display: grid; place-items: center; width: clamp(34px, min(34cqh, 28cqw), 64px); height: clamp(34px, min(34cqh, 28cqw), 64px); border-radius: 12px; background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--chip) 35%, transparent), color-mix(in srgb, var(--chip) 8%, transparent) 70%); border: 1px solid color-mix(in srgb, var(--chip) 40%, transparent); }
+.lx .lx-card-ico .lx-art { display: block; width: 84%; height: 84%; object-fit: contain; }
 .lx .lx-card-name { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
-.lx .lx-card-name strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lx .lx-card-name small { font-size: 11px; color: #8a8d98; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx .lx-card-name strong { font-size: clamp(13px, min(13cqh, 10cqw), 20px); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lx .lx-card-name small { font-size: clamp(11px, min(8cqh, 6.5cqw), 13px); color: #8a8d98; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .lx .lx-card-bottom { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
 .lx .lx-card-time { display: inline-flex; align-items: baseline; gap: 6px; }
-.lx .lx-card-time b { font: 700 22px/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.lx .lx-card-time b { font: 700 clamp(15px, min(17cqh, 11cqw), 32px)/1 "Cascadia Mono", Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
 .lx .lx-card[data-state="paused"] .lx-card-time b { color: #d9c08a; }
 .lx .lx-card[data-state="over"] .lx-card-time b { color: #ff8a94; }
 .lx .lx-card-time small { font-size: 11px; color: #8a8d98; }
@@ -1853,23 +1853,38 @@ body:has(.lx) { overflow-x: clip; overflow-y: visible; }
 .lx .lx-card-bar::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); border-radius: 3px; background: var(--st); transition: width 0.6s linear; }
 
 /* smaller cards keep the name, timer and status and drop the extras */
-@container (max-width: 190px) {
-  .lx .lx-card-hint, .lx .lx-card-name small { display: none; }
+@container (max-width: 150px) {
+  .lx .lx-card-hint { display: none; }
   .lx .lx-card { padding: 10px 11px 15px; }
-  .lx .lx-card-ico { width: 36px; height: 36px; }
-  .lx .lx-card-ico .lx-art { width: 28px; height: 28px; }
   .lx .lx-card-name strong { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .lx .lx-card-time b { font-size: 18px; }
 }
-@container (max-width: 130px) {
-  .lx .lx-card-top { flex-direction: column; align-items: flex-start; gap: 6px; }
-  .lx .lx-card-time small, .lx .lx-card-amt { display: none; }
-}
-@container (max-height: 100px) { .lx .lx-card-hint { display: none; } }
+@container (max-width: 110px) { .lx .lx-card-time small, .lx .lx-card-amt { display: none; } }
+@container (max-width: 110px) and (min-height: 100px) { .lx .lx-card-top { flex-direction: column; align-items: flex-start; gap: 6px; } }
+@container (max-width: 150px) and (max-height: 90px) { .lx .lx-card-name small { display: none; } }
+@container (max-height: 78px) { .lx .lx-card-hint, .lx .lx-card-name small { display: none; } }
 
 @keyframes lx-card-pulse { 50% { box-shadow: 0 0 0 4px rgba(255, 59, 74, 0.18); } }
 @media (prefers-reduced-motion: reduce) { .lx .lx-card { transition: none; } .lx .lx-card[data-state="over"] { animation: none; } .lx .lx-card-bar::after { transition: none; } }
+.lx .lx-card-name .lx-card-rate { color: #e6e8ee; font-weight: 600; margin-top: 2px; }
 
 
+
+
+
+
+
+
+
+
+
+/* Time up / Paused pill stays inside the card: it wraps under the timer, and on narrow cards keeps only its icon. */
+.lx .lx-card-bottom { flex-wrap: wrap; min-width: 0; }
+.lx .lx-card-pill-beside { flex-shrink: 0; max-width: 100%; }
+@container (max-width: 150px) { .lx .lx-card-pill-beside .lx-card-word, .lx .lx-card-time small { display: none; } .lx .lx-card-pill-beside { padding: 3px 6px; } .lx .lx-card-bottom { flex-wrap: nowrap; } }
+
+
+
+
+@container (max-width: 100px) and (min-height: 100px) { .lx .lx-card-bottom { flex-wrap: wrap; } }
 
 

@@ -277,6 +277,7 @@ export function FloorMap({
                   <span className="lx-card-name">
                     <strong>{st.name}</strong>
                     <small>{group ?? findGameType(st.stationType)?.type ?? st.stationType}</small>
+                    {state === "ready" && st.hourlyRateInr > 0 && <small className="lx-card-rate">₹{st.hourlyRateInr}/hr</small>}
                   </span>
                 </span>
                 <span className="lx-card-bottom">
@@ -290,9 +291,9 @@ export function FloorMap({
                   )}
                   {time ? (
                     state === "over" || state === "paused" ? (
-                      <span className="lx-card-pill"><StateGlyph state={state} />{word}</span>
+                      <span className="lx-card-pill lx-card-pill-beside"><StateGlyph state={state} /><span className="lx-card-word">{word}</span></span>
                     ) : (
-                      amount && <span className="lx-card-amt" suppressHydrationWarning>{amount}</span>
+                      amount &&<span className="lx-card-amt" suppressHydrationWarning>{amount}</span>
                     )
                   ) : (
                     state === "ready" && <span className="lx-card-hint">Tap to start</span>

@@ -44,6 +44,7 @@ import { Card, Field, PageHead } from "./components/manage-ui";
 import GameArt, { gameColour as colourFor } from "./components/game-art";
 import { FloorMap, StateGlyph } from "./components/floor-map";
 import { useTimeUpAlerts } from "./components/time-alerts";
+import { GAME_CATALOG, GAME_CATEGORIES, searchGameTypes, suggestStationName, type GameCategory } from "./components/game-catalog";
 import { SessionPanel } from "./components/session-panel";
 
 const Arena3D = dynamic(() => import("./components/arena-3d").then((m) => m.Arena3D), {
@@ -585,20 +586,27 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     });
   };
 
+  const [typeQuery, setTypeQuery] = useState("");
+  const [typeCategory, setTypeCategory] = useState<GameCategory | "All">("All");
+  const visibleTypes = searchGameTypes(typeQuery).filter((g) => typeCategory === "All" || g.category === typeCategory);
+
+  // Picking a game type fills in its usual prices and specs. A name is suggested only for new stations.
   const applyTypePreset = (presetType: string) => {
-    const presets: Record<string, { hr: number; half: number; specs: string }> = {
-      PS5: { hr: 240, half: 140, specs: "4K 120Hz TV • 2 DualSense" },
-      PS4: { hr: 160, half: 90, specs: "FHD TV • DualShock 4" },
-      Billiards: { hr: 360, half: 200, specs: "8ft Championship Slate Table" },
-      Carrom: { hr: 120, half: 70, specs: "Tournament Matte Board" },
-      PC: { hr: 200, half: 120, specs: "240Hz Gaming Rig" },
-      VR: { hr: 400, half: 220, specs: "Meta Quest / Room-scale VR" },
-    };
-    const p = presets[presetType];
+    const game = GAME_CATALOG.find((g) => g.type === presetType);
     setStationForm((prev) => ({
       ...prev,
       stationType: presetType,
-      ...(p ? { hourlyRateInr: p.hr, halfHourRateInr: p.half, specs: prev.specs || p.specs } : {}),
+      ...(game
+        ? {
+            hourlyRateInr: game.hourlyInr,
+            halfHourRateInr: game.halfHourInr,
+            specs: game.specs,
+            name:
+              !editingStation && (!prev.name.trim() || prev.name === suggestStationName(GAME_CATALOG.find((g) => g.type === prev.stationType), prev.stationType, stations.map((s: any) => s.name)))
+                ? suggestStationName(game, presetType, stations.map((s: any) => s.name))
+                : prev.name,
+          }
+        : {}),
     }));
   };
 
@@ -1453,31 +1461,55 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: CREATE / EDIT CUSTOM STATION */}
       {isStationModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs">
+          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl text-xs">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">
-                {editingStation ? `Edit ${editingStation.name}` : "Create Custom Station"}
+                {editingStation ? `Edit ${editingStation.name}` : "Add a station"}
               </h2>
               <button type="button" onClick={() => setIsStationModalOpen(false)} className="text-zinc-400 hover:text-white text-sm">✕</button>
             </div>
             <form onSubmit={handleSaveStation} className="space-y-3">
               <div>
-                <label className="text-zinc-300 font-medium block mb-1.5">Quick Station Presets</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {["PS5", "PS4", "Billiards", "Carrom", "PC", "VR"].map((preset) => (
+                <label className="text-zinc-300 font-medium block mb-1.5">What are you adding?</label>
+                <input
+                  type="search"
+                  value={typeQuery}
+                  onChange={(e) => setTypeQuery(e.target.value)}
+                  placeholder="Search: carrom, darts, badminton, bowling…"
+                  aria-label="Search game types"
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white mb-2"
+                />
+                <div className="lx-type-cats" role="tablist" aria-label="Game categories">
+                  {(["All", ...GAME_CATEGORIES] as const).map((c) => (
                     <button
-                      key={preset}
+                      key={c}
                       type="button"
-                      onClick={() => applyTypePreset(preset)}
-                      className={`px-2.5 py-1 rounded-md font-bold border transition ${
-                        stationForm.stationType === preset
-                          ? "bg-orange-500 text-white border-orange-500"
-                          : "bg-zinc-900 text-zinc-300 border-zinc-700 hover:bg-zinc-800"
-                      }`}
+                      role="tab"
+                      aria-selected={typeCategory === c}
+                      onClick={() => setTypeCategory(c)}
+                      className="lx-type-cat"
                     >
-                      {preset}
+                      {c}
                     </button>
                   ))}
+                </div>
+                <div className="lx-type-grid" role="listbox" aria-label="Game types">
+                  {visibleTypes.map((g) => (
+                    <button
+                      key={g.type}
+                      type="button"
+                      role="option"
+                      aria-selected={stationForm.stationType === g.type}
+                      onClick={() => applyTypePreset(g.type)}
+                      className="lx-type-card"
+                    >
+                      <span className="lx-type-art" aria-hidden="true"><GameArt type={g.type} /></span>
+                      <span className="lx-type-name">{g.type}</span>
+                    </button>
+                  ))}
+                  {visibleTypes.length === 0 && (
+                    <p className="lx-type-empty">No match. Type your own name in “Custom Type” below.</p>
+                  )}
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">

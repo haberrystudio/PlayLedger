@@ -117,7 +117,7 @@ export function FloorMap({
               <em><StateGlyph state={state} />{word}</em>
               {amount && <span className="lx-pin-amt" suppressHydrationWarning>{amount}</span>}
               {progress !== undefined && (
-                <span className="lx-pin-bar" aria-hidden="true" style={{ "--p": Math.min(1, Math.max(0, progress)) } as import("react").CSSProperties} />
+                <span className="lx-pin-bar" aria-hidden="true" suppressHydrationWarning style={{ "--p": Math.min(1, Math.max(0, progress)) } as import("react").CSSProperties} />
               )}
               {st.sessions?.[0]?.groupName && <span className="lx-pin-group">{st.sessions[0].groupName}</span>}
               {time ? (

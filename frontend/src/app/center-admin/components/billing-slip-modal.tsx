@@ -18,144 +18,140 @@ export function formatDuration(totalSeconds: number) {
   return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-export function BillingSlipModal({
-  slip,
-  center,
-  isPending,
-  onClose,
-  onSettle,
-}: BillingSlipModalProps) {
+/** "57 min" or "1 h 5 min": easier to read at the counter than 00:57:30. */
+function playedText(totalSeconds: number) {
+  const mins = Math.max(0, Math.round(totalSeconds / 60));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+const inr = (n: unknown) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
+const clock = (d: unknown) => new Date(d as string).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/** Plain-text bill for WhatsApp. The cashier picks the contact in WhatsApp, so no phone number is needed. */
+export function buildBillText(slip: any, center: any) {
+  const lines = [`*${center?.name ?? "PlayLedger"}*`, `Bill ${slip.slipNumber}`, ""];
+  if (slip.billType === "group") {
+    for (const it of slip.items ?? []) {
+      lines.push(`${it.description}${it.quantity > 1 ? ` x${it.quantity}` : ""}: ${inr(Math.round(it.totalPaise / 100))}`);
+    }
+  } else {
+    lines.push(`${slip.stationName}, ${slip.customerName}`);
+    lines.push(`Played: ${formatDuration(slip.activeSeconds)}`);
+  }
+  if (slip.taxInr > 0) lines.push(`GST: ${inr(slip.taxInr)}`);
+  lines.push("", `*Total: ${inr(slip.totalInr)}*`);
+  lines.push(slip.paymentStatus === "paid" ? `Paid by ${String(slip.paymentMethod).toUpperCase()}. Thank you!` : "Payment pending.");
+  return lines.join("\n");
+}
+
+function Row({ label, value, tone }: { label: string; value: string; tone?: "warn" }) {
+  return (
+    <div className={`flex items-baseline justify-between gap-4 py-2.5 ${tone === "warn" ? "text-amber-300" : "text-zinc-300"}`}>
+      <span className={tone === "warn" ? "" : "text-zinc-400"}>{label}</span>
+      <span className="font-semibold tabular-nums text-white">{value}</span>
+    </div>
+  );
+}
+
+export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }: BillingSlipModalProps) {
   const [payMethod, setPayMethod] = useState<"upi" | "cash" | "card">("upi");
 
   if (!slip) return null;
 
+  const isGroup = slip.billType === "group";
+  const paid = slip.paymentStatus === "paid";
+  const items: any[] = slip.items ?? [];
+  const hasRates = Number(slip.hourlyRateInr) > 0 || Number(slip.halfHourRateInr) > 0;
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#141312] border border-zinc-700 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs print:bg-white print:text-black">
-        {/* Header */}
-        <div className="flex items-start justify-between border-b border-zinc-800 pb-4 mb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-orange-500 text-white font-bold text-[10px]">
-                BILLING SLIP
-              </span>
-              <span className="font-mono text-zinc-400">{slip.slipNumber}</span>
-            </div>
-            <h2 className="text-lg font-extrabold text-white mt-1.5">{center?.name}</h2>
-            {center?.address && <p className="text-[11px] text-zinc-400">{center.address}</p>}
-            {center?.phone && <p className="text-[11px] text-zinc-500">Tel: {center.phone}</p>}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md print:static print:bg-white print:p-0">
+      <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-[28px] border border-white/10 bg-[#0f0f13] p-6 text-sm shadow-[0_40px_100px_-30px_rgba(0,0,0,0.95)] print:max-h-none print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none print:[&_*]:!text-black">
+        {/* Top: who and which bill */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-base font-bold text-white">{center?.name}</p>
+            <p className="mt-0.5 text-xs text-zinc-500">
+              Bill {slip.slipNumber}
+              {center?.phone ? ` · ${center.phone}` : ""}
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-zinc-400 hover:text-white text-sm print:hidden"
+            aria-label="Close"
+            className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white print:hidden"
           >
-            ✕
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
           </button>
         </div>
 
-        {/* Session Info */}
-        <div className="grid grid-cols-2 gap-y-2 gap-x-4 bg-zinc-900/70 p-3.5 rounded-xl border border-zinc-800 mb-4">
-          <div>
-            <span className="text-[10px] text-zinc-500 block">Station</span>
-            <strong className="text-white">{slip.stationName}</strong>
-            <span className="text-orange-400 ml-1">({slip.stationType})</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-zinc-500 block">Player / Customer</span>
-            <strong className="text-white">{slip.customerName}</strong>
-          </div>
-          {slip.billType !== "group" && (<>
-          <div>
-            <span className="text-[10px] text-zinc-500 block">Started At</span>
-            <span className="text-zinc-300">{new Date(slip.startedAt).toLocaleTimeString("en-IN")}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-zinc-500 block">Stopped At</span>
-            <span className="text-zinc-300">{new Date(slip.endedAt).toLocaleTimeString("en-IN")}</span>
-          </div>
-          </>)}
+        {/* The one number that matters */}
+        <div className="mt-6 text-center">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-500">Total</p>
+          <p className="mt-1 text-6xl font-extrabold leading-none tracking-tight text-white tabular-nums">{inr(slip.totalInr)}</p>
+          <span
+            className={`mt-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${
+              paid ? "bg-emerald-400/12 text-emerald-300" : "bg-amber-400/12 text-amber-300"
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${paid ? "bg-emerald-400" : "bg-amber-400"}`} />
+            {paid ? `Paid by ${String(slip.paymentMethod).toUpperCase()}` : "Waiting for payment"}
+          </span>
         </div>
 
-        {slip.billType !== "group" && (<>
-        {/* Time & Pause Exclusion Breakdown */}
-        <div className="space-y-2 border-b border-zinc-800 pb-4 mb-4">
-          <div className="flex justify-between text-zinc-400">
-            <span>Total Elapsed Wall Time</span>
-            <span className="font-mono text-zinc-200">{formatDuration(slip.wallSeconds)}</span>
+        {/* Who played, where, when */}
+        {!isGroup && (
+          <div className="mt-6 flex items-center justify-between gap-4 rounded-2xl bg-white/[0.04] px-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate font-bold text-white">
+                {slip.stationName} <span className="font-medium text-zinc-500">· {slip.stationType}</span>
+              </p>
+              <p className="truncate text-xs text-zinc-400">{slip.customerName}</p>
+            </div>
+            <p className="shrink-0 text-right text-xs text-zinc-400">
+              {clock(slip.startedAt)} – {clock(slip.endedAt)}
+              <span className="block text-sm font-bold text-white">{playedText(slip.activeSeconds)}</span>
+            </p>
           </div>
-          <div className="flex justify-between text-amber-400 font-semibold">
-            <span>Paused Time (Excluded from Billing)</span>
-            <span className="font-mono">-{formatDuration(slip.pausedSeconds)}</span>
-          </div>
-          <div className="flex justify-between text-emerald-400 font-bold text-sm pt-1 border-t border-zinc-800/80">
-            <span>Billable Active Play Time</span>
-            <span className="font-mono">{formatDuration(slip.activeSeconds)}</span>
-          </div>
-        </div>
-        </>)}
+        )}
 
-        {/* Rate Snapshot & Price Calculation */}
-        <div className="space-y-2 border-b border-zinc-800 pb-4 mb-4">
-          {slip.billType === "group" ? (
-            (slip.items ?? []).map((it: any) => (
-              <div key={it.id} className="flex justify-between gap-3 text-zinc-400">
-                <span>{it.description}{it.quantity > 1 ? ` × ${it.quantity}` : ""}</span>
-                <span>₹{Math.round(it.totalPaise / 100).toLocaleString("en-IN")}</span>
-              </div>
+        {/* What it is made of */}
+        <div className="mt-3 divide-y divide-white/[0.06]">
+          {isGroup || items.length > 0 ? (
+            items.map((it: any) => (
+              <Row
+                key={it.id}
+                label={`${it.description}${it.quantity > 1 ? ` × ${it.quantity}` : ""}`}
+                value={inr(Math.round(it.totalPaise / 100))}
+              />
             ))
           ) : (
-  <div className="flex justify-between text-zinc-400">
-              <span>Rate Snapshot ({slip.billingRule === "pro_rata" ? "Pro-Rata" : "30-Min / Hourly Slab"})</span>
-              <span className="text-zinc-200">
-                ₹{slip.halfHourRateInr}/30m • ₹{slip.hourlyRateInr}/hr
-              </span>
-            </div>
+            <Row label="Play time" value={inr(slip.subtotalInr)} />
           )}
-          <div className="flex justify-between text-zinc-300">
-            <span>Subtotal</span>
-            <span className="font-semibold">₹{Number(slip.subtotalInr).toLocaleString("en-IN")}</span>
-          </div>
-          {slip.taxInr > 0 && (
-            <div className="flex justify-between text-zinc-400">
-              <span>Tax / GST</span>
-              <span>₹{Number(slip.taxInr).toLocaleString("en-IN")}</span>
-            </div>
+          {!isGroup && Number(slip.pausedSeconds) > 0 && <Row label="Paused, not charged" value={playedText(slip.pausedSeconds)} tone="warn" />}
+          {!isGroup && hasRates && (
+            <Row label={slip.billingRule === "pro_rata" ? "Rate (charged by the minute)" : "Rate"} value={`${inr(slip.hourlyRateInr)} / hour`} />
           )}
-          <div className="flex justify-between items-baseline pt-2 border-t border-zinc-800">
-            <span className="text-sm font-bold text-white">Total Payable</span>
-            <span className="text-2xl font-extrabold text-orange-400">
-              ₹{Number(slip.totalInr).toLocaleString("en-IN")}
-            </span>
-          </div>
+          {Number(slip.taxInr) > 0 && <Row label="GST" value={inr(slip.taxInr)} />}
         </div>
 
-        {/* Payment Settlement Controls */}
-        {slip.paymentStatus === "paid" ? (
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between mb-4">
-            <div>
-              <span className="text-emerald-400 font-bold block">✓ PAID ({slip.paymentMethod.toUpperCase()})</span>
-              {slip.paidAt && (
-                <span className="text-[10px] text-zinc-400">
-                  Settled at {new Date(slip.paidAt).toLocaleString("en-IN")}
-                </span>
-              )}
-            </div>
-            <span className="text-emerald-400 font-extrabold text-sm">₹{slip.totalInr}</span>
-          </div>
-        ) : (
-          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 mb-4 print:hidden">
-            <span className="text-amber-400 font-bold block mb-2">Collect Payment &amp; Settle Slip</span>
-            <div className="grid grid-cols-3 gap-2 mb-2.5">
+        {/* Take the money */}
+        {!paid && (
+          <div className="mt-5 print:hidden">
+            <div className="grid grid-cols-3 gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1" role="group" aria-label="Payment method">
               {(["upi", "cash", "card"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
+                  aria-pressed={payMethod === m}
                   onClick={() => setPayMethod(m)}
-                  className={`py-1.5 rounded-lg font-bold uppercase border transition ${
-                    payMethod === m
-                      ? "bg-orange-500 text-white border-orange-500"
-                      : "bg-zinc-900 text-zinc-300 border-zinc-700"
+                  className={`min-h-11 rounded-full text-sm font-bold uppercase tracking-wide transition ${
+                    payMethod === m ? "bg-white text-black shadow-[0_6px_18px_-6px_rgba(255,255,255,0.5)]" : "text-zinc-400 hover:text-white"
                   }`}
                 >
                   {m}
@@ -166,28 +162,33 @@ export function BillingSlipModal({
               type="button"
               disabled={isPending}
               onClick={() => onSettle(slip.id, payMethod)}
-              className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-bold transition"
+              className="mt-3 min-h-14 w-full rounded-full bg-[#ff5a1f] text-base font-extrabold text-white shadow-[0_10px_24px_-12px_rgba(255,90,31,0.7)] transition hover:bg-[#ff6a35] active:scale-[0.98] disabled:opacity-60"
             >
-              {isPending ? "Settling..." : `Confirm Payment ₹${slip.totalInr} via ${payMethod.toUpperCase()}`}
+              {isPending ? "Saving…" : `Collect ${inr(slip.totalInr)} · ${payMethod.toUpperCase()}`}
             </button>
           </div>
         )}
+        {paid && slip.paidAt && (
+          <p className="mt-4 text-center text-xs text-zinc-500">Paid on {new Date(slip.paidAt).toLocaleString("en-IN")}</p>
+        )}
 
-        <div className="flex items-center justify-between gap-2 print:hidden">
+        {/* Share */}
+        <div className="mt-5 grid grid-cols-2 gap-2 print:hidden">
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex-1 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-white font-semibold"
+            className="min-h-12 rounded-full border border-white/15 bg-white/5 font-semibold text-white transition-colors hover:bg-white/10"
           >
-            🖨 Print / Save PDF
+            Print or save PDF
           </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800"
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(buildBillText(slip, center))}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-12 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-400/10 font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20"
           >
-            Close
-          </button>
+            Send on WhatsApp
+          </a>
         </div>
       </div>
     </div>

@@ -379,3 +379,53 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
 .lf .tile.due::after { content: "₹"; position: absolute; top: -7px; right: -7px; z-index: 3; width: 20px; height: 20px; border-radius: 50%; background: var(--red); color: #fff; font: 800 11px/20px var(--display); text-align: center; box-shadow: 0 0 0 2px #062319, 0 2px 8px rgba(255, 106, 92, 0.5); }
 
 
+
+/* ---- every station is known by its picture, like in the 3D view ---- */
+/* the game's own drawing sits on the screen: big when the station is free, a small badge while it plays */
+.lf .gs-type { position: absolute; z-index: 2; display: grid; place-items: center; pointer-events: none; }
+.lf .gs-type .lx-art { width: 100%; height: 100%; object-fit: contain; border-radius: 0; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6)); }
+.lf .plan .tile .gs-type { left: 9%; right: 9%; top: 6%; height: 46%; padding: 3px; }
+.lf .plan .tile.free .gs-type, .lf .plan .tile.free.due .gs-type { background: radial-gradient(90% 90% at 50% 40%, rgba(121, 215, 244, 0.16), transparent 70%); }
+.lf .plan .tile.k-pod.free .gs-off { display: none; }
+.lf .plan .tile.run .gs-type, .lf .plan .tile.pay .gs-type { left: 9%; right: auto; top: 6%; width: 38%; height: 46%; padding: 2px; background: linear-gradient(90deg, rgba(2, 7, 5, 0.72), rgba(2, 7, 5, 0)); border-radius: 6px 0 0 6px; }
+/* phone cards and the phone sheet */
+.lf .pc-art .gs-type, .lf .sh-scr .gs-type { inset: 0; padding: 8% 0; }
+.lf .pc.free .gs-off, .lf .sh-scr.free .gs-off { display: none; }
+.lf .pc.run .gs-type, .lf .pc.pay .gs-type, .lf .sh-scr.run .gs-type, .lf .sh-scr.pay .gs-type { inset: 0 auto 0 0; width: 40%; padding: 4px; background: linear-gradient(90deg, rgba(2, 7, 5, 0.72), rgba(2, 7, 5, 0)); }
+/* pool tables are blue and snooker tables green, as in 3D */
+.lf .plan .tile.felt-snooker.free { --felt: #1f6b43; }
+.lf .plan .tile.felt-snooker.run { --felt: #1f8a57; }
+.lf .plan .tile.felt-pool.free { --felt: #1d5f8f; }
+.lf .plan .tile.felt-pool.run { --felt: #1b78b8; }
+
+
+
+/* ---- calmer top of the Floor: every number appears once ---- */
+.lf .ui-collect { background: none; border: 0; padding: 0; color: var(--red); font: inherit; }
+.lf button.ui-collect { cursor: pointer; border-radius: 12px; padding: 4px 8px; margin: -4px -8px; transition: background 0.2s; }
+.lf button.ui-collect:hover { background: rgba(255, 106, 92, 0.12); }
+.lf button.ui-collect:focus-visible { outline: 2px solid var(--chalk); outline-offset: 2px; }
+.lf .ui-collect > .num { display: block; font-family: var(--display); font-weight: 700; font-size: 1.15rem; }
+/* tabs and Edit layout share one row */
+.lf .lf-row { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.lf .lf-row .tabs { margin: 0; min-width: 0; max-width: 100%; }
+.lf .lf-row .lf-bar { margin: 0; flex: none; }
+.lf .lf-row .lf-bar > span { max-width: 46ch; }
+.lf .lf-row .tabs button { min-height: 40px; }
+/* in the map view the green panel already shows the name, the counts and the money: hide the repeats above it */
+.lx-floor[data-view="grid"][data-layout="map"] .lx-head > .min-w-0 { display: none; }
+.lx-floor[data-view="grid"][data-layout="map"] .lx-head { justify-content: flex-end; }
+@media (min-width: 769px) {
+  .lx-floor[data-view="grid"][data-layout="map"] .lx-due { display: none; }
+}
+
+
+/* phones: the bills banner becomes one line */
+@media (max-width: 768px) {
+  .lx-floor[data-view="grid"][data-layout="map"] .lx-due { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 8px 8px 14px; }
+  .lx-floor[data-view="grid"][data-layout="map"] .lx-due p { margin: 0; }
+  .lx-floor[data-view="grid"][data-layout="map"] .lx-due span { display: none; }
+  .lx-floor[data-view="grid"][data-layout="map"] .lx-due button { flex: none; min-height: 44px; margin: 0; }
+}
+
+

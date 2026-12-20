@@ -437,36 +437,41 @@ export async function startSessionAction(data: {
   sessionMode?: string;
   playerCount?: number;
   extraControllers?: number;
-}) {
+}, opts?: { quiet?: boolean }) {
   const res = await startSession(await requireCenterToken(), data);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 
-export async function pauseSessionAction(sessionId: string) {
+export async function pauseSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
   const res = await pauseSession(await requireCenterToken(), sessionId);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 
-export async function resumeSessionAction(sessionId: string) {
+export async function resumeSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
   const res = await resumeSession(await requireCenterToken(), sessionId);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 
 export async function stopSessionAction(
   sessionId: string,
-  options?: { paymentMethod?: string; markPaid?: boolean },
+  options?: { paymentMethod?: string; markPaid?: boolean; quiet?: boolean },
 ) {
-  const res = await stopSession(await requireCenterToken(), sessionId, options);
-  revalidatePath("/center-admin");
+  const { quiet, ...apiOptions } = options ?? {};
+  const res = await stopSession(
+    await requireCenterToken(),
+    sessionId,
+    Object.keys(apiOptions).length ? apiOptions : undefined,
+  );
+  if (!quiet) revalidatePath("/center-admin");
   return res;
 }
 
-export async function settleSlipAction(slipId: string, paymentMethod: string) {
+export async function settleSlipAction(slipId: string, paymentMethod: string, opts?: { quiet?: boolean }) {
   const res = await settleSlip(await requireCenterToken(), slipId, paymentMethod);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 
@@ -476,18 +481,19 @@ export async function saveFloorPlanAction(payload: Record<string, unknown>) {
   return res;
 }
 
-export async function extendSessionAction(sessionId: string, addMinutes: number) {
+export async function extendSessionAction(sessionId: string, addMinutes: number, opts?: { quiet?: boolean }) {
   const res = await extendSession(await requireCenterToken(), sessionId, addMinutes);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 
 export async function addSessionExtraAction(
   sessionId: string,
   data: { extraControllersDelta?: number; productId?: string; quantity?: number },
+  opts?: { quiet?: boolean },
 ) {
   const res = await addSessionExtra(await requireCenterToken(), sessionId, data);
-  revalidatePath("/center-admin");
+  if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
 }
 

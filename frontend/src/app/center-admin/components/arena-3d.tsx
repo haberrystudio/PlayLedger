@@ -5,10 +5,10 @@
 
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { CameraControls, Grid, Line } from "@react-three/drei";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import * as THREE from "three";
 import type { FloorElement, FloorStation } from "./floor-plan-editor";
-import { formatClock, tileClock, useNowMs } from "./live-timers";
+import { formatClock, tileClock, useClockSelector, useNowMs } from "./live-timers";
 import { Player, Screen, Stool } from "./arena-parts";
 import { BoardPieces, ExactModel, hasExactModel } from "./arena-models";
 import { CANVAS_H, CANVAS_W, KIND_LABEL, UNIT, WORLD_D, WORLD_W, layoutStations, toWorldX, toWorldZ, type Kind, type Placed, type Zone } from "./floor-layout";
@@ -621,9 +621,10 @@ function RoomModel({ w, d, live, accent, player }: { w: number; d: number; live:
 /* Station                                                              */
 /* ------------------------------------------------------------------ */
 
-function StationNode({
+function StationNodeBase({
   item,
-  nowMs,
+  color,
+  live,
   hovered,
   onHover,
   onClick,
@@ -637,13 +638,13 @@ function StationNode({
   };
   picked?: boolean;
   item: Placed;
-  nowMs: number;
+  color: string;
+  live: boolean;
   hovered: boolean;
   onHover: (id: string | null) => void;
   onClick?: (station: FloorStation) => void;
 }) {
   const { station: st, kind, x, z, w, d, rot } = item;
-  const { color, live } = stationVisual(st, nowMs);
   const playerColor = live ? (st.status === "paused" ? "#64748b" : "#38bdf8") : null;
   const screenColor = st.status === "paused" ? "#78350f" : "#2563eb";
   const exact = hasExactModel(st.stationType);
@@ -1095,7 +1096,76 @@ function LabelSync({
   return null;
 }
 
-export function Arena3D({
+// A station is rebuilt only when it, its look, or the pointer on it changes. While stations are being
+// moved the handlers hold fresh state, so those always re-render.
+const StationNode = memo(StationNodeBase, (a, b) => {
+  if (a.drag || b.drag) return false;
+  return a.item === b.item && a.color === b.color && a.live === b.live && a.hovered === b.hovered && a.picked === b.picked && a.onHover === b.onHover;
+});
+
+/** The floating name tags. They tick every second, so they live outside the 3D scene. */
+function ArenaLabels({
+  placed,
+  hoveredId,
+  labelRefs,
+}: {
+  placed: Placed[];
+  hoveredId: string | null;
+  labelRefs: MutableRefObject<Map<string, HTMLDivElement>>;
+}) {
+  const nowMs = useNowMs();
+  return (
+    <div className="pl-arena-labels" aria-hidden="true">
+      {placed.map(({ station: st }) => {
+        const { color, statusText, shortText } = stationVisual(st, nowMs);
+        return (
+          <div
+            key={st.id}
+            ref={(el) => {
+              if (el) labelRefs.current.set(st.id, el);
+              else labelRefs.current.delete(st.id);
+            }}
+            className="pl-arena-label-anchor"
+            data-busy={st.status === "occupied" || st.status === "paused" ? "1" : undefined}
+          >
+            <div
+              className={`pl-arena-label ${hoveredId === st.id ? "pl-arena-label-hover" : ""}`}
+              style={{ ["--pl-c" as string]: color }}
+              data-free={st.status === "ready" ? "1" : undefined}
+            >
+              <span className="pl-arena-dot" />
+              <span className="pl-arena-name">{st.name}</span>
+              <span className="pl-arena-status">{statusText}</span>
+              {shortText && <span className="pl-arena-short">{shortText}</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The "Time up" list. Longest over time first, so the most urgent one is always in sight. */
+function ArenaOverdue({ stations, onStationClick }: { stations: FloorStation[]; onStationClick?: (station: FloorStation) => void }) {
+  const nowMs = useNowMs();
+  const overdue = stations
+    .map((st) => ({ st, over: stationVisual(st, nowMs).overSeconds }))
+    .filter((o): o is { st: FloorStation; over: number } => o.over !== null)
+    .sort((a, b) => b.over - a.over);
+  if (!overdue.length) return null;
+  return (
+    <div className="pl-arena-overdue" role="region" aria-label="Stations over time">
+      <strong>Time up {overdue.length}</strong>
+      {overdue.map(({ st, over }) => (
+        <button key={st.id} type="button" onClick={() => onStationClick?.(st)}>
+          {st.name} <span>{overLabel(over)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Arena3DBase({
   stations,
   floorPlan,
   venueName,
@@ -1110,7 +1180,7 @@ export function Arena3D({
 }) {
   const controls = useRef<CameraControls | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const nowMs = useNowMs();
+  const movedByUser = useRef(false); // set once the person drags, zooms or turns the camera
   const [activePreset, setActivePreset] = useState("overview");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const labelRefs = useRef(new Map<string, HTMLDivElement>());
@@ -1158,6 +1228,24 @@ export function Arena3D({
     [stations, spots],
   );
   const { placed, autoZones } = useMemo(() => layoutStations(shown), [shown]);
+  // What each station looks like changes rarely (a colour flips when time runs out), so the 3D scene
+  // re-renders only then, not on every clock tick.
+  const visualKey = useClockSelector((now) =>
+    placed
+      .map(({ station }) => {
+        const v = stationVisual(station, now);
+        return `${v.color}|${v.live ? 1 : 0}`;
+      })
+      .join(","),
+  );
+  const visuals = useMemo(
+    () =>
+      visualKey.split(",").map((part) => {
+        const [color, live] = part.split("|");
+        return { color, live: live === "1" };
+      }),
+    [visualKey],
+  );
   const elements = floorPlan?.elements || [];
   const drawnZones: Zone[] = elements
     .filter((e) => e.type === "zone" || (e.type === "room" && !shownOutline))
@@ -1225,13 +1313,16 @@ export function Arena3D({
 
   const goTo = (id: string, instant = false) => {
     const c = controls.current;
-    if (!c) return;
+    const el = wrapRef.current;
+    // No size yet (hidden, or the layout has not settled): framing now would put the camera far too
+    // far back. The size observer below frames again as soon as the box has a real size.
+    if (!c || !el || !el.clientWidth || !el.clientHeight) return;
     setActivePreset(id);
+    movedByUser.current = false;
     // The first framing jumps straight there, so a phone never opens half way through a camera move.
     const smooth = !reducedMotion && !instant;
     // Narrow (phone) screens see less width, so pull the camera back to keep the whole floor in view.
-    const el = wrapRef.current;
-    const aspect = el && el.clientHeight ? el.clientWidth / el.clientHeight : 1.6;
+    const aspect = Math.min(3.5, Math.max(0.35, el.clientWidth / el.clientHeight));
     const pull = aspect >= 1.6 ? 1 : Math.min(3, 2.1 / aspect);
     if (id === "overview") {
       const d = span * pull;
@@ -1305,6 +1396,35 @@ export function Arena3D({
   useEffect(() => {
     goToRef.current = goTo;
   });
+
+  // Re-frame the overview when the box changes size (a late layout, a window resize, the view being
+  // shown after being hidden), unless the person has already moved the camera themselves.
+  const frameState = useRef({ preset: "overview", arranging: false });
+  useEffect(() => {
+    frameState.current = { preset: activePreset, arranging };
+  });
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    let timer = 0;
+    let last = "";
+    const ro = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const size = `${el.clientWidth}x${el.clientHeight}`;
+        if (size === last || !el.clientWidth || !el.clientHeight) return;
+        last = size;
+        const { preset, arranging: busy } = frameState.current;
+        if (busy || movedByUser.current || preset !== "overview") return;
+        goToRef.current("overview", true);
+      }, 150);
+    });
+    ro.observe(el);
+    return () => {
+      window.clearTimeout(timer);
+      ro.disconnect();
+    };
+  }, []);
   const frameKey = arranging ? "arranging" : `${span.toFixed(1)}|${center.x.toFixed(1)}|${center.z.toFixed(1)}`;
 
   const startArranging = () => {
@@ -1528,12 +1648,6 @@ export function Arena3D({
     paused: stations.filter((s) => s.status === "paused").length,
   };
 
-  // Longest over time first, so the most urgent one is always in sight.
-  const overdue = stations
-    .map((st) => ({ st, over: stationVisual(st, nowMs).overSeconds }))
-    .filter((o): o is { st: FloorStation; over: number } => o.over !== null)
-    .sort((a, b) => b.over - a.over);
-
   return (
     <div className="pl-arena" ref={wrapRef} data-arrange={arranging ? "" : undefined}>
       <Canvas
@@ -1598,11 +1712,12 @@ export function Arena3D({
             <Wall key={e.id} el={e} />
           ))}
 
-        {placed.map((item) => (
+        {placed.map((item, i) => (
           <StationNode
             key={item.station.id}
             item={item}
-            nowMs={nowMs}
+            color={visuals[i]?.color ?? COLORS.ready}
+            live={visuals[i]?.live ?? false}
             hovered={hoveredId === item.station.id}
             onHover={setHoveredId}
             onClick={onStationClick}
@@ -1617,6 +1732,9 @@ export function Arena3D({
         <CameraControls
           ref={controls}
           makeDefault
+          onStart={() => {
+            movedByUser.current = true;
+          }}
           enabled={!arranging}
           minDistance={6}
           maxDistance={span * 6}
@@ -1626,33 +1744,7 @@ export function Arena3D({
       </Canvas>
 
       {/* Overlay: floating station labels, positioned by LabelSync */}
-      <div className="pl-arena-labels" aria-hidden="true">
-        {placed.map(({ station: st }) => {
-          const { color, statusText, shortText } = stationVisual(st, nowMs);
-          return (
-            <div
-              key={st.id}
-              ref={(el) => {
-                if (el) labelRefs.current.set(st.id, el);
-                else labelRefs.current.delete(st.id);
-              }}
-              className="pl-arena-label-anchor"
-              data-busy={st.status === "occupied" || st.status === "paused" ? "1" : undefined}
-            >
-              <div
-                className={`pl-arena-label ${hoveredId === st.id ? "pl-arena-label-hover" : ""}`}
-                style={{ ["--pl-c" as string]: color }}
-                data-free={st.status === "ready" ? "1" : undefined}
-              >
-                <span className="pl-arena-dot" />
-                <span className="pl-arena-name">{st.name}</span>
-                <span className="pl-arena-status">{statusText}</span>
-                {shortText && <span className="pl-arena-short">{shortText}</span>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <ArenaLabels placed={placed} hoveredId={hoveredId} labelRefs={labelRefs} />
 
       {/* Overlay: status legend */}
       <div className="pl-arena-legend">
@@ -1662,16 +1754,7 @@ export function Arena3D({
         <span><i style={{ background: COLORS.soon }} />Ending soon</span>
       </div>
 
-      {!arranging && overdue.length > 0 && (
-        <div className="pl-arena-overdue" role="region" aria-label="Stations over time">
-          <strong>Time up {overdue.length}</strong>
-          {overdue.map(({ st, over }) => (
-            <button key={st.id} type="button" onClick={() => onStationClick?.(st)}>
-              {st.name} <span>{overLabel(over)}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {!arranging && <ArenaOverdue stations={stations} onStationClick={onStationClick} />}
 
       {arranging ? (
         <>
@@ -1742,3 +1825,10 @@ export function Arena3D({
     </div>
   );
 }
+
+// The dashboard passes new handler functions on every tick. They only set state, so a stale copy is
+// harmless, and ignoring them keeps the 3D view from being rebuilt every second.
+export const Arena3D = memo(
+  Arena3DBase,
+  (a, b) => a.stations === b.stations && a.floorPlan === b.floorPlan && a.venueName === b.venueName && !!a.onSavePlan === !!b.onSavePlan,
+);

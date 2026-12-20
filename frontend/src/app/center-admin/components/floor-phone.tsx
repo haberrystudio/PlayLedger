@@ -130,9 +130,10 @@ export function FloorPhone({
                     }
                   }}
                   aria-label={`${st.name}, ${info.word}${info.tt ? `, ${info.tt}` : ""}`}
+                  suppressHydrationWarning
                 >
                   <div className="pc-art">
-                    <PhoneArt kind={k} scene={scene} />
+                    <PhoneArt kind={k} scene={scene} stationType={st.stationType} />
                   </div>
                   <div className="pc-n">
                     <KindIcon kind={k} />
@@ -164,7 +165,7 @@ export function FloorPhone({
                   <span className={`ph-state ${openInfo.tone}`}>{pillLabel}</span>
                 </div>
                 <div className={`sh-scr ${openInfo.tone}`}>
-                  <PhoneArt kind={kind.kind} scene={kind.scene} />
+                  <PhoneArt kind={kind.kind} scene={kind.scene} stationType={open.stationType} />
                 </div>
                 <div className="sh-mid">
                   <div className="ring">

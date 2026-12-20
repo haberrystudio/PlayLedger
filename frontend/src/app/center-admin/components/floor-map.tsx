@@ -65,6 +65,8 @@ export interface FloorPanelInfo {
   free: number;
   pay: number;
   feed?: string; // last thing that happened
+  bills?: number; // bills waiting to be paid
+  onOpenBills?: () => void; // makes "still to collect" a button that opens them
 }
 
 const PAD = 24; // empty floor kept around everything, in floor-plan px
@@ -251,20 +253,32 @@ export function FloorMap({
             <div className="ui-title">{panel.title}</div>
             <div className="ui-sub">{panel.subtitle}</div>
           </div>
-          <div className="ui-collect">
-            <span className="num">{panel.collect}</span>
-            <small>still to collect</small>
-          </div>
+          {panel.onOpenBills && (panel.bills ?? 0) > 0 ? (
+            <button type="button" className="ui-collect" onClick={panel.onOpenBills} title="Open the bills waiting to be paid">
+              <span className="num">{panel.collect}</span>
+              <small>
+                still to collect · {panel.bills} bill{panel.bills === 1 ? "" : "s"}
+              </small>
+            </button>
+          ) : (
+            <div className="ui-collect">
+              <span className="num">{panel.collect}</span>
+              <small>still to collect</small>
+            </div>
+          )}
         </div>
         <div className="pills">
           <span className="pill"><i style={{ background: "var(--yellow)" }} />{panel.run} running</span>
           <span className="pill"><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
           <span className="pill"><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
         </div>
-        <div className="feed">
-          <i />
-          <span>{panel.feed ?? "Live from the counter"}</span>
-        </div>
+        {panel.feed && (
+          <div className="feed">
+            <i />
+            <span>{panel.feed}</span>
+          </div>
+        )}
+        <div className="lf-row">
         <div className="tabs" role="group" aria-label="Filter by game">
           {tabs.map((t) => (
             <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
@@ -291,6 +305,7 @@ export function FloorMap({
             </button>
           )}
         </div>
+        </div>
         <div className="lx-map-scroll">
           <div
             ref={planRef}
@@ -314,14 +329,14 @@ export function FloorMap({
               const [dx, dy] = clamp(c, ...(offsets[id] ?? [0, 0]));
               const box = { ...c, x: c.x + dx, y: c.y + dy };
               const info = card(st);
-              const { kind, scene } = kindOf(st.stationType, st.name);
+              const { kind, scene, felt } = kindOf(st.stationType, st.name);
               const hidden = tab !== "All" && groupOf(st.stationType) !== tab;
               return (
                 <div
                   key={id}
                   role="button"
                   tabIndex={0}
-                  className={`tile ${kind} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}${hidden ? " hid" : ""}`}
+                  className={`tile ${kind}${felt ? ` felt-${felt}` : ""} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}${hidden ? " hid" : ""}`}
                   data-nudged={dx !== 0 || dy !== 0}
                   style={pct(box)}
                   onClick={() => {
@@ -335,7 +350,7 @@ export function FloorMap({
                   suppressHydrationWarning // the live timer is read from the clock, so server and browser differ by a second
                   aria-label={`${st.name}, ${info.word}${info.time ? `, ${info.timeLabel} ${info.time}` : ""}${info.amount ? `, bill ${info.amount}` : ""}${editing ? ", drag to move" : ""}`}
                 >
-                  <TileDeco kind={kind} scene={scene} />
+                  <TileDeco kind={kind} scene={scene} stationType={st.stationType} />
                   <div className="bd">
                     <div className="tn">
                       <KindIcon kind={kind} />

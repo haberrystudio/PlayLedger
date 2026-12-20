@@ -45,6 +45,18 @@ export function useNowMs(): number {
   );
 }
 
+/**
+ * Re-renders only when `select(nowMs)` returns a different string. Use it for things that change
+ * rarely (a colour flips when time runs out), so a screen is not rebuilt every second.
+ */
+export function useClockSelector(select: (nowMs: number) => string): string {
+  return useSyncExternalStore(
+    subscribe,
+    () => select(nowSnapshot),
+    () => select(0),
+  );
+}
+
 export interface LiveTimers {
   wallSeconds: number;
   pausedSeconds: number;

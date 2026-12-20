@@ -95,6 +95,7 @@ export class AccessService {
       'Missing or invalid center session token.',
     );
     const session = await this.prisma.centerSession.findUnique({
+      relationLoadStrategy: 'join', // one round trip to the far-away database, not one per relation
       where: {
         tokenHash,
         expiresAt: { gt: new Date() },

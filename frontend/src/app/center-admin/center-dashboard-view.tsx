@@ -119,6 +119,8 @@ function estimateInr(activeSeconds: number, hourly: number, halfHour: number, ru
   return (fullH + 1) * hourly;
 }
 
+const EMPTY_OPTIM: Record<string, any> = {};
+
 export function CenterDashboardView({ data }: CenterDashboardProps) {
   const router = useRouter();
   const { admin, center, recentSessions, billingSlips } = data;
@@ -129,9 +131,22 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     () => false,
   );
   const [demoBase] = useState(() => Date.now());
+  // A tap shows its result at once. The patched station stays on screen until fresh server data replaces it.
+  const [optim, setOptim] = useState<{ base: unknown; map: Record<string, any> }>({ base: null, map: {} });
+  const liveOptim = optim.base === data ? optim.map : EMPTY_OPTIM;
+  const patchStation = (stationId: string, patch: any) =>
+    setOptim((o) => ({ base: data, map: { ...(o.base === data ? o.map : {}), [stationId]: patch } }));
+  const clearOptim = () => setOptim({ base: null, map: {} });
+  const baseStations = useMemo(
+    () =>
+      Object.keys(liveOptim).length
+        ? data.stations.map((s: any) => (liveOptim[s.id] ? { ...s, ...liveOptim[s.id] } : s))
+        : data.stations,
+    [data.stations, liveOptim],
+  );
   const { kpis, stations } = useMemo(
-    () => (demoOn ? withDemoSessions(data.stations, data.kpis, demoBase) : { kpis: data.kpis, stations: data.stations }),
-    [demoOn, demoBase, data.stations, data.kpis],
+    () => (demoOn ? withDemoSessions(baseStations, data.kpis, demoBase) : { kpis: data.kpis, stations: baseStations }),
+    [demoOn, demoBase, baseStations, data.kpis],
   );
   const centers = data.centers ?? [
     {
@@ -156,6 +171,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const timeAlerts = useTimeUpAlerts(data.stations, nowMs); // real sessions only, so a demo never beeps
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [inflight, setInflight] = useState(0);
 
   // Filters
   const [availabilityFilter, setAvailabilityFilter] = useState<
@@ -253,8 +269,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   // visible, and as soon as the tab comes back to the front. Client state (forms, filters) is kept.
   const busyRef = useRef(false);
   useEffect(() => {
-    busyRef.current = isPending;
-  }, [isPending]);
+    busyRef.current = isPending || inflight > 0;
+  }, [isPending, inflight]);
   useEffect(() => {
     const refresh = () => {
       // Skip while a click is still being saved: it reloads the data itself.
@@ -272,6 +288,21 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     setToast({ type, text });
     setTimeout(() => setToast(null), 4500);
   };
+
+  // Run a tap's server work without freezing the screen. The screen already shows the result;
+  // if the server refuses, undo it and say why.
+  const fast = (work: () => Promise<void>, undo?: () => void) => {
+    setInflight((n) => n + 1);
+    void work()
+      .catch((err: any) => {
+        undo?.();
+        clearOptim();
+        notify("err", err?.message || "That did not work. Please try again.");
+      })
+      .finally(() => setInflight((n) => n - 1));
+  };
+  const isOptimistic = (id: string) => id.startsWith("optimistic-");
+  const stationOfSession = (sessionId: string) => stations.find((s: any) => s.sessions?.[0]?.id === sessionId);
 
   const stationTypes = Array.from(new Set(stations.map((s) => s.stationType)));
   const floorOptions = Array.from(new Set(stations.map((s: any) => s.floorName || "Ground Floor")));
@@ -305,66 +336,94 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const handleStartSession = (e: React.FormEvent) => {
     e.preventDefault();
     if (!startStation) return;
-    startTransition(async () => {
-      try {
-        await startSessionAction({
-          stationId: startStation.id,
-          customerName: "Walk-in Guest",
-          customerPhone: startForm.customerPhone,
-          groupName: startForm.groupName,
-          durationMinutes: startForm.sessionMode === "open" ? 0 : Number(startForm.durationMinutes),
-          sessionMode: startForm.sessionMode,
-          playerCount: Number(startForm.playerCount || 1),
-          extraControllers: Number(startForm.extraControllers || 0),
-        });
-        setStartStation(null);
-        setStartForm({
-          customerName: "",
-          customerPhone: "",
-          groupName: "",
-          durationMinutes: 60,
-          sessionMode: "open",
-          playerCount: 1,
-          extraControllers: 0,
-        });
-        notify("ok", `Session started on ${startStation.name}.`);
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    const st = startStation;
+    const form = startForm;
+    const payload = {
+      stationId: st.id,
+      customerName: "Walk-in Guest",
+      customerPhone: form.customerPhone,
+      groupName: form.groupName,
+      durationMinutes: form.sessionMode === "open" ? 0 : Number(form.durationMinutes),
+      sessionMode: form.sessionMode,
+      playerCount: Number(form.playerCount || 1),
+      extraControllers: Number(form.extraControllers || 0),
+    };
+    setStartStation(null);
+    setStartForm({
+      customerName: "",
+      customerPhone: "",
+      groupName: "",
+      durationMinutes: 60,
+      sessionMode: "open",
+      playerCount: 1,
+      extraControllers: 0,
     });
+    patchStation(st.id, {
+      status: "occupied",
+      sessions: [
+        {
+          id: `optimistic-${Date.now()}`,
+          status: "active",
+          startedAt: new Date().toISOString(),
+          pausedAt: null,
+          totalPausedSeconds: 0,
+          customerName: payload.customerName,
+          customerPhone: payload.customerPhone,
+          groupName: payload.groupName,
+          sessionMode: payload.sessionMode,
+          durationMinutes: payload.durationMinutes,
+          playerCount: payload.playerCount,
+          extraControllers: payload.extraControllers,
+          hourlyRateInr: st.hourlyRateInr,
+          halfHourRateInr: st.halfHourRateInr,
+          billingSlip: null,
+        },
+      ],
+    });
+    fast(
+      async () => {
+        await startSessionAction(payload, { quiet: true });
+        notify("ok", `Session started on ${st.name}.`);
+        router.refresh();
+      },
+      () => {
+        setStartStation(st);
+        setStartForm(form);
+      },
+    );
   };
 
   const handleExtendSession = (sessionId: string, extraMinutes: number) => {
-    startTransition(async () => {
-      try {
-        await extendSessionAction(sessionId, extraMinutes);
-        notify("ok", `Extended session by +${extraMinutes} mins.`);
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    const st = stationOfSession(sessionId);
+    const sess = st?.sessions?.[0];
+    if (st && sess) patchStation(st.id, { sessions: [{ ...sess, durationMinutes: (sess.durationMinutes || 0) + extraMinutes }] });
+    notify("ok", `Extended session by +${extraMinutes} mins.`);
+    fast(async () => {
+      await extendSessionAction(sessionId, extraMinutes, { quiet: true });
+      router.refresh();
     });
   };
 
   const handleAddController = (sessionId: string) => {
-    startTransition(async () => {
-      try {
-        await addSessionExtraAction(sessionId, { extraControllersDelta: 1 });
-        notify("ok", "Added +1 extra controller to session.");
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    const st = stationOfSession(sessionId);
+    const sess = st?.sessions?.[0];
+    if (st && sess) patchStation(st.id, { sessions: [{ ...sess, extraControllers: (sess.extraControllers || 0) + 1 }] });
+    notify("ok", "Added +1 extra controller to session.");
+    fast(async () => {
+      await addSessionExtraAction(sessionId, { extraControllersDelta: 1 }, { quiet: true });
+      router.refresh();
     });
   };
 
   const handleAddDrink = (sessionId: string, productId: string) => {
     if (!productId) return;
-    startTransition(async () => {
-      try {
-        await addSessionExtraAction(sessionId, { productId, quantity: 1 });
-        notify("ok", "Added item to session & deducted stock.");
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    notify("ok", "Added item to session & deducted stock.");
+    fast(async () => {
+      await addSessionExtraAction(sessionId, { productId, quantity: 1 }, { quiet: true });
+      router.refresh();
     });
   };
 
@@ -382,24 +441,32 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   };
 
   const handlePauseSession = (sessionId: string) => {
-    startTransition(async () => {
-      try {
-        await pauseSessionAction(sessionId);
-        notify("ok", "Session paused. Paused duration will be excluded from billing.");
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    const st = stationOfSession(sessionId);
+    const sess = st?.sessions?.[0];
+    if (st && sess) patchStation(st.id, { status: "paused", sessions: [{ ...sess, status: "paused", pausedAt: new Date().toISOString() }] });
+    fast(async () => {
+      await pauseSessionAction(sessionId, { quiet: true });
+      notify("ok", "Session paused. Paused duration will be excluded from billing.");
+      router.refresh();
     });
   };
 
   const handleResumeSession = (sessionId: string) => {
-    startTransition(async () => {
-      try {
-        await resumeSessionAction(sessionId);
-        notify("ok", "Session resumed.");
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    const st = stationOfSession(sessionId);
+    const sess = st?.sessions?.[0];
+    if (st && sess) {
+      const pausedFor = sess.pausedAt ? Math.max(0, Math.floor((Date.now() - new Date(sess.pausedAt).getTime()) / 1000)) : 0;
+      patchStation(st.id, {
+        status: "occupied",
+        sessions: [{ ...sess, status: "active", pausedAt: null, totalPausedSeconds: (sess.totalPausedSeconds || 0) + pausedFor }],
+      });
+    }
+    fast(async () => {
+      await resumeSessionAction(sessionId, { quiet: true });
+      notify("ok", "Session resumed.");
+      router.refresh();
     });
   };
 
@@ -437,17 +504,15 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   ];
 
   const handleStopSession = (sessionId: string) => {
-    startTransition(async () => {
-      try {
-        const res = await stopSessionAction(sessionId);
-        setDetailSession(null);
-        if (res?.billingSlip) {
-          setActiveSlip(res.billingSlip);
-        }
-        notify("ok", "Session stopped & Billing Slip issued.");
-      } catch (err: any) {
-        notify("err", err.message);
-      }
+    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
+    const st = stationOfSession(sessionId);
+    if (st) patchStation(st.id, { status: "ready", sessions: [] });
+    setDetailSession(null);
+    fast(async () => {
+      const res = await stopSessionAction(sessionId, { quiet: true });
+      if (res?.billingSlip) setActiveSlip(res.billingSlip);
+      notify("ok", "Session stopped & Billing Slip issued.");
+      router.refresh();
     });
   };
 
@@ -497,6 +562,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     free: floorCards.filter((t) => t === "free").length,
     pay: unpaidSlips.length,
     feed: toast?.text,
+    bills: kpis.unpaidSlipsCount,
+    onOpenBills: () => setActiveNav("Dues"),
   };
   const collectStation = (st: any) => {
     const slip = unpaidSlips.find((b: any) => b.stationName === st.name);
@@ -536,15 +603,17 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   };
 
   const handleSettleSlip = async (slipId: string, method: string) => {
-    startTransition(async () => {
-      try {
-        const settled = await settleSlipAction(slipId, method);
+    const before = activeSlip;
+    if (before && before.id === slipId) setActiveSlip({ ...before, paymentStatus: "paid", paymentMethod: method });
+    fast(
+      async () => {
+        const settled = await settleSlipAction(slipId, method, { quiet: true });
         setActiveSlip(settled);
         notify("ok", `Billing Slip ${settled.slipNumber} settled via ${method.toUpperCase()}.`);
-      } catch (err: any) {
-        notify("err", err.message);
-      }
-    });
+        router.refresh();
+      },
+      () => setActiveSlip(before),
+    );
   };
 
   const handleSaveStation = (e: React.FormEvent) => {
@@ -745,7 +814,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                 {toast.text}
               </span>
             )}
-            {isPending && (
+            {(isPending || inflight > 0) && (
               <>
                 <span className="text-[11px] text-orange-400 font-medium animate-pulse">Saving...</span>
                 <div className="lx-busy" role="progressbar" aria-label="Saving" />

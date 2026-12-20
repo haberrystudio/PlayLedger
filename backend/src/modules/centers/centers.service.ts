@@ -43,6 +43,7 @@ export class CentersService {
       tournaments,
     ] = await Promise.all([
       this.prisma.venue.findUnique({
+        relationLoadStrategy: 'join',
         where: { id: venueId },
         include: {
           organization: {
@@ -77,6 +78,7 @@ export class CentersService {
         },
       }),
       this.prisma.station.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { name: 'asc' },
         include: {
@@ -89,6 +91,7 @@ export class CentersService {
         },
       }),
       this.prisma.session.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId, status: { in: ['active', 'paused'] } },
         orderBy: { startedAt: 'desc' },
         include: {
@@ -96,6 +99,7 @@ export class CentersService {
         },
       }),
       this.prisma.session.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { startedAt: 'desc' },
         take: 30,
@@ -105,17 +109,20 @@ export class CentersService {
         },
       }),
       this.prisma.billingSlip.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId, paymentStatus: { not: 'merged_into_group' } },
         orderBy: { issuedAt: 'desc' },
         take: 60,
         include: { items: true, payments: true, session: { select: { groupName: true } } },
       }),
       this.prisma.shift.findFirst({
+        relationLoadStrategy: 'join',
         where: { venueId, status: 'open' },
         orderBy: { openedAt: 'desc' },
         include: { cashMovements: { orderBy: { createdAt: 'desc' } } },
       }),
       this.prisma.booking.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { startTime: 'asc' },
         include: { station: { select: { id: true, name: true, stationType: true } } },
@@ -135,12 +142,14 @@ export class CentersService {
         take: 80,
       }),
       this.prisma.playerPass.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { createdAt: 'desc' },
         include: { customer: { select: { name: true, phone: true } } },
         take: 80,
       }),
       this.prisma.equipmentIssue.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { createdAt: 'desc' },
         include: { station: { select: { id: true, name: true, stationType: true } } },
@@ -151,6 +160,7 @@ export class CentersService {
         orderBy: { stationType: 'asc' },
       }),
       this.prisma.tournament.findMany({
+        relationLoadStrategy: 'join',
         where: { venueId },
         orderBy: { startsAt: 'desc' },
         include: { entries: true },

@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { findGameType } from "./game-catalog";
+import GameArt from "./game-art";
 
 export type Tone = "run" | "free" | "pay";
 export type TileKind = "k-snk" | "k-pc" | "k-pod";
@@ -13,10 +14,11 @@ const SCENES = ["race", "field", "space", "neon"] as const;
 const hash = (text: string) => [...text].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
 
 /** Which picture a station gets: a table, a PC with tower, or a screen on a pod. */
-export function kindOf(stationType: string, name: string): { kind: TileKind; scene: string } {
+export function kindOf(stationType: string, name: string): { kind: TileKind; scene: string; felt?: "pool" | "snooker" } {
   const model = findGameType(stationType)?.model;
   const lower = stationType.toLowerCase();
-  if (model === "pool" || /snooker|pool|billiard/.test(lower)) return { kind: "k-snk", scene: "" };
+  // snooker tables are green and pool tables blue, like in the 3D view
+  if (model === "pool" || /snooker|pool|billiard/.test(lower)) return { kind: "k-snk", scene: "", felt: /snooker/.test(lower) ? "snooker" : "pool" };
   if (model === "pc" || /\bpc\b|computer/.test(lower)) return { kind: "k-pc", scene: "neon" };
   if (model === "vr") return { kind: "k-pod", scene: "space" };
   if (model === "sim") return { kind: "k-pod", scene: "race" };
@@ -100,10 +102,20 @@ export function Gs({ scene, pc }: { scene: string; pc: boolean }) {
 }
 
 /** Everything drawn on a board tile behind its label: felt, frame, balls and pockets, or the screen. */
-export function TileDeco({ kind, scene }: { kind: TileKind; scene: string }) {
+/** The drawing of the game itself (bowling lane, darts, racing seat...), so a station is known by its picture. */
+function TypeArt({ type }: { type: string }) {
+  return (
+    <div className="gs-type">
+      <GameArt type={type} />
+    </div>
+  );
+}
+
+export function TileDeco({ kind, scene, stationType }: { kind: TileKind; scene: string; stationType: string }) {
   return (
     <div className="deco">
       {kind !== "k-snk" && <Gs scene={scene} pc={kind === "k-pc"} />}
+      {kind === "k-pod" && <TypeArt type={stationType} />}
       <i className="ball c" />
       <i className="ball r1" />
       <i className="ball r2" />
@@ -116,7 +128,7 @@ export function TileDeco({ kind, scene }: { kind: TileKind; scene: string }) {
 }
 
 /** The thumbnail on a phone card and in the phone sheet. */
-export function PhoneArt({ kind, scene }: { kind: TileKind; scene: string }) {
+export function PhoneArt({ kind, scene, stationType }: { kind: TileKind; scene: string; stationType: string }) {
   if (kind === "k-snk")
     return (
       <div className="mt">
@@ -126,5 +138,10 @@ export function PhoneArt({ kind, scene }: { kind: TileKind; scene: string }) {
         <i className="cb" />
       </div>
     );
-  return <Gs scene={scene} pc={kind === "k-pc"} />;
+  return (
+    <>
+      <Gs scene={scene} pc={kind === "k-pc"} />
+      {kind === "k-pod" && <TypeArt type={stationType} />}
+    </>
+  );
 }

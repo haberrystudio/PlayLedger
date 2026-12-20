@@ -1,17 +1,25 @@
 "use client";
 
-// The floor map: every station stands where it stands in the 3D room, inside the same labelled
-// zones, plus the billing counter. The 3D layout is the source of truth, so moving things in the
+// The floor view, drawn like the one on the getplayledger landing page (green felt tables, console and PC
+// pictures, counter card, legend). Every station stands where it stands in the 3D room, inside the same
+// labelled zones, plus the billing counter. The 3D layout is the source of truth, so moving things in the
 // floor-plan editor moves them here. "Edit layout" lets the cashier nudge cards on this map only:
 // those nudges are saved in this browser as offsets from the 3D position and never reach the 3D view.
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import GameArt from "./game-art";
+import "./floor-view.css";
+import { KindIcon, TileDeco, kindOf, type Tone } from "./floor-art";
 import { findGameType, type GameCategory } from "./game-catalog";
 import { UNIT, WORLD_D, WORLD_W, layoutStations } from "./floor-layout";
 import type { FloorStation } from "./floor-plan-editor";
 
 export interface MapCard {
+  tone: Tone; // run = playing, free = ready, pay = needs attention or money
+  tt: string; // big line on the tile: timer, "Free" or the amount to collect
+  ta: string; // small line under it
+  paused?: boolean;
+  due?: boolean; // a bill for this station is waiting to be paid
+  over?: boolean; // booked time is up
   state: string;
   word: string; // Free, Playing, Time up...
   time?: string;
@@ -32,26 +40,36 @@ export function StateGlyph({ state }: { state: string }) {
   return <svg {...common}><circle cx="6" cy="6" r="3.6" stroke="currentColor" strokeWidth="1.8" fill="none" /></svg>;
 }
 
-// Picture chip colour per kind of game.
-const CHIP: Record<GameCategory, string> = {
-  Consoles: "#4c8dff",
-  "PC & Esports": "#22c3e6",
-  "VR & Simulators": "#a26bff",
-  "Cue Sports": "#35b36a",
-  "Table & Board Games": "#e0a24a",
-  Arcade: "#ff5fa2",
-  "Courts & Turfs": "#d08a4a",
-  "Rooms & Experiences": "#8f9bff",
+const TAB_LABEL: Partial<Record<GameCategory, string>> = {
+  "Cue Sports": "Snooker & Pool",
+  Consoles: "Consoles",
+  "PC & Esports": "PC & Esports",
+  "VR & Simulators": "VR & Sim",
+  "Table & Board Games": "Board games",
+  Arcade: "Arcade",
+  "Courts & Turfs": "Courts",
+  "Rooms & Experiences": "Rooms",
 };
-const OTHER_CHIP = "#c3c8d4";
-const chipOf = (stationType: string) => {
+export const groupOf = (stationType: string) => {
   const category = findGameType(stationType)?.category;
-  return (category && CHIP[category]) || OTHER_CHIP;
+  return (category && TAB_LABEL[category]) || "Other";
 };
+
+/** What the header of the floor view shows. */
+export interface FloorPanelInfo {
+  title: string;
+  subtitle: string;
+  collect: string; // money still to collect, formatted
+  today: string; // collected today, formatted
+  run: number;
+  free: number;
+  pay: number;
+  feed?: string; // last thing that happened
+}
 
 const PAD = 24; // empty floor kept around everything, in floor-plan px
 const STEP = 10; // nudges snap to this, in floor-plan px
-const MIN_SCALE = 1.2; // on screen px per floor-plan px: below this the map scrolls sideways
+const MIN_SCALE = 0.95; // on screen px per floor-plan px: below this the map scrolls sideways
 const MAX_SCALE = 2.4;
 const MAX_GROW = 1.4; // how much bigger than its 3D footprint a card may get
 const GROW_GAP = 8; // space kept between neighbouring cards, in floor-plan px
@@ -85,6 +103,7 @@ export function FloorMap({
   card,
   onPick,
   layoutKey,
+  panel,
 }: {
   stations: MapStation[];
   floorPlan: { elements?: { type?: string; x: number; y: number; w: number; h: number }[] } | null | undefined;
@@ -92,10 +111,12 @@ export function FloorMap({
   onPick: (station: MapStation) => void;
   /** Where this browser remembers the 2D-only nudges, e.g. the centre id. */
   layoutKey?: string;
+  panel: FloorPanelInfo;
 }) {
   const storeKey = `playledger.map2d.${layoutKey ?? "default"}`;
   const [offsets, setOffsets] = useState<Offsets>({});
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState("All");
   const planRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; sx: number; sy: number; base: [number, number]; moved: boolean } | null>(null);
 
@@ -175,12 +196,12 @@ export function FloorMap({
   ];
   const snap = (v: number) => Math.round(v / STEP) * STEP;
 
-  const onDown = (e: PointerEvent<HTMLButtonElement>, id: string) => {
+  const onDown = (e: PointerEvent<HTMLElement>, id: string) => {
     if (!editing) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id, sx: e.clientX, sy: e.clientY, base: offsets[id] ?? [0, 0], moved: false };
   };
-  const onMove = (e: PointerEvent<HTMLButtonElement>, b: Box) => {
+  const onMove = (e: PointerEvent<HTMLElement>, b: Box) => {
     const d = drag.current;
     const plan = planRef.current;
     if (!editing || !d || !plan) return;
@@ -194,8 +215,14 @@ export function FloorMap({
     drag.current = null;
     save(offsets);
   };
-  const onKey = (e: KeyboardEvent<HTMLButtonElement>, id: string, b: Box) => {
-    if (!editing) return;
+  const onKey = (e: KeyboardEvent<HTMLElement>, id: string, b: Box) => {
+    if (!editing) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onPick(layout.cards.find((c) => String(c.st.id) === id)!.st);
+      }
+      return;
+    }
     const move: Record<string, [number, number]> = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] };
     const step = move[e.key];
     if (!step) return;
@@ -206,107 +233,133 @@ export function FloorMap({
 
   const nudged = Object.keys(offsets).length > 0;
 
+  const tabs = ["All", ...Array.from(new Set(layout.cards.map((c) => groupOf(c.st.stationType))))];
+  const counter = (
+    <>
+      <span className="pl-lbl">Counter</span>
+      <b className="num">{panel.today}</b>
+      <small>collected today</small>
+      <i className="pos" />
+    </>
+  );
+
   return (
-    <div className="lx-map">
-      <div className="lx-map-bar">
-        {editing ? (
-          <>
-            <span className="lx-map-hint">Drag a card, or use the arrow keys. This changes this map only, not the 3D view.</span>
-            {nudged && (
-              <button type="button" className="lx-map-btn" onClick={() => save({})}>
-                Reset to 3D layout
-              </button>
-            )}
-            <button type="button" className="lx-map-btn" data-on="true" onClick={() => setEditing(false)}>
-              Done
-            </button>
-          </>
-        ) : (
-          <button type="button" className="lx-map-btn" onClick={() => setEditing(true)}>
-            Edit layout
-          </button>
-        )}
-      </div>
-      <div className="lx-map-scroll">
-        <div
-          ref={planRef}
-          className="lx-map-plan"
-          data-editing={editing}
-          style={{ aspectRatio: `${width} / ${height}`, width: `max(100%, ${Math.round(width * MIN_SCALE)}px)`, maxWidth: `${Math.round(width * MAX_SCALE)}px` }}
-        >
-          {layout.zones.map((z) => (
-            <section key={z.id} className="lx-zone" style={pct(z)} aria-label={z.label}>
-              <h3>{z.label}</h3>
-            </section>
-          ))}
-          {layout.desk && (
-            <div className="lx-zone-counter" style={pct(layout.desk)} aria-label="Billing counter">
-              Counter
-            </div>
-          )}
-          {layout.cards.map((c) => {
-            const { st } = c;
-            const id = String(st.id);
-            const [dx, dy] = clamp(c, ...(offsets[id] ?? [0, 0]));
-            const box = { ...c, x: c.x + dx, y: c.y + dy };
-            const { state, word, time, timeLabel, progress, amount } = card(st);
-            const group = st.sessions?.[0]?.groupName;
-            return (
-              <button
-                key={id}
-                type="button"
-                className="lx-card"
-                data-state={state}
-                data-nudged={dx !== 0 || dy !== 0}
-                style={{ ...pct(box), "--chip": chipOf(st.stationType) } as CSSProperties}
-                onClick={() => {
-                  if (!editing) onPick(st);
-                }}
-                onPointerDown={(e) => onDown(e, id)}
-                onPointerMove={(e) => onMove(e, c)}
-                onPointerUp={onUp}
-                onPointerCancel={onUp}
-                onKeyDown={(e) => onKey(e, id, c)}
-                suppressHydrationWarning // the live timer is read from the clock, so server and browser differ by a second
-                aria-label={`${st.name}, ${word}${time ? `, ${timeLabel} ${time}` : ""}${amount ? `, bill ${amount}` : ""}${editing ? ", drag to move" : ""}`}
-              >
-                <span className="lx-card-top">
-                  <span className="lx-card-ico" aria-hidden="true">
-                    <GameArt type={st.stationType} />
-                  </span>
-                  <span className="lx-card-name">
-                    <strong>{st.name}</strong>
-                    <small>{group ?? findGameType(st.stationType)?.type ?? st.stationType}</small>
-                    {state === "ready" && st.hourlyRateInr > 0 && <small className="lx-card-rate">₹{st.hourlyRateInr}/hr</small>}
-                  </span>
-                </span>
-                <span className="lx-card-bottom">
-                  {time ? (
-                    <span className="lx-card-time" suppressHydrationWarning>
-                      <b>{time}</b>
-                      {timeLabel && <small>{timeLabel}</small>}
-                    </span>
-                  ) : (
-                    <span className="lx-card-pill"><StateGlyph state={state} />{word}</span>
-                  )}
-                  {time ? (
-                    state === "over" || state === "paused" ? (
-                      <span className="lx-card-pill lx-card-pill-beside"><StateGlyph state={state} /><span className="lx-card-word">{word}</span></span>
-                    ) : (
-                      amount &&<span className="lx-card-amt" suppressHydrationWarning>{amount}</span>
-                    )
-                  ) : (
-                    state === "ready" && <span className="lx-card-hint">Tap to start</span>
-                  )}
-                </span>
-                {progress !== undefined && (
-                  <span className="lx-card-bar" aria-hidden="true" suppressHydrationWarning style={{ "--p": Math.min(1, Math.max(0, progress)) } as CSSProperties} />
-                )}
-              </button>
-            );
-          })}
+    <div className="lf">
+      <figure className="panel ui" aria-label="Live floor view">
+        <div className="ui-top">
+          <div>
+            <div className="ui-title">{panel.title}</div>
+            <div className="ui-sub">{panel.subtitle}</div>
+          </div>
+          <div className="ui-collect">
+            <span className="num">{panel.collect}</span>
+            <small>still to collect</small>
+          </div>
         </div>
-      </div>
+        <div className="pills">
+          <span className="pill"><i style={{ background: "var(--yellow)" }} />{panel.run} running</span>
+          <span className="pill"><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
+          <span className="pill"><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
+        </div>
+        <div className="feed">
+          <i />
+          <span>{panel.feed ?? "Live from the counter"}</span>
+        </div>
+        <div className="tabs" role="group" aria-label="Filter by game">
+          {tabs.map((t) => (
+            <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="lf-bar">
+          {editing ? (
+            <>
+              <span>Drag a card, or use the arrow keys. This changes this map only, not the 3D view.</span>
+              {nudged && (
+                <button type="button" className="lf-btn" onClick={() => save({})}>
+                  Reset to 3D layout
+                </button>
+              )}
+              <button type="button" className="lf-btn" data-on="true" onClick={() => setEditing(false)}>
+                Done
+              </button>
+            </>
+          ) : (
+            <button type="button" className="lf-btn" onClick={() => setEditing(true)}>
+              Edit layout
+            </button>
+          )}
+        </div>
+        <div className="lx-map-scroll">
+          <div
+            ref={planRef}
+            className="floor-grid plan"
+            data-editing={editing}
+            style={{ aspectRatio: `${width} / ${height}`, width: `max(100%, ${Math.round(width * MIN_SCALE)}px)`, maxWidth: `${Math.round(width * MAX_SCALE)}px` }}
+          >
+            {layout.zones.map((z) => (
+              <section key={z.id} className="lx-zone" style={pct(z)} aria-label={z.label}>
+                <h3>{z.label}</h3>
+              </section>
+            ))}
+            {layout.desk && (
+              <div className="pl-counter" style={pct(layout.desk)} aria-label="Billing counter">
+                {counter}
+              </div>
+            )}
+            {layout.cards.map((c) => {
+              const { st } = c;
+              const id = String(st.id);
+              const [dx, dy] = clamp(c, ...(offsets[id] ?? [0, 0]));
+              const box = { ...c, x: c.x + dx, y: c.y + dy };
+              const info = card(st);
+              const { kind, scene } = kindOf(st.stationType, st.name);
+              const hidden = tab !== "All" && groupOf(st.stationType) !== tab;
+              return (
+                <div
+                  key={id}
+                  role="button"
+                  tabIndex={0}
+                  className={`tile ${kind} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}${hidden ? " hid" : ""}`}
+                  data-nudged={dx !== 0 || dy !== 0}
+                  style={pct(box)}
+                  onClick={() => {
+                    if (!editing) onPick(st);
+                  }}
+                  onPointerDown={(e) => onDown(e, id)}
+                  onPointerMove={(e) => onMove(e, c)}
+                  onPointerUp={onUp}
+                  onPointerCancel={onUp}
+                  onKeyDown={(e) => onKey(e, id, c)}
+                  suppressHydrationWarning // the live timer is read from the clock, so server and browser differ by a second
+                  aria-label={`${st.name}, ${info.word}${info.time ? `, ${info.timeLabel} ${info.time}` : ""}${info.amount ? `, bill ${info.amount}` : ""}${editing ? ", drag to move" : ""}`}
+                >
+                  <TileDeco kind={kind} scene={scene} />
+                  <div className="bd">
+                    <div className="tn">
+                      <KindIcon kind={kind} />
+                      {st.name}
+                    </div>
+                    <div className="tt num" suppressHydrationWarning>{info.tt}</div>
+                    <div className="ta num" suppressHydrationWarning>{info.ta}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="lf-foot">
+          {!layout.desk && <div className="pl-counter lf-counter">{counter}</div>}
+          <div className="pl-legend">
+            <span><i style={{ background: "var(--yellow)" }} />Running</span>
+            <span><i style={{ background: "var(--chalk)" }} />Free</span>
+            <span><i style={{ background: "var(--red)" }} />To collect</span>
+          </div>
+          <span className="pl-door">Entrance</span>
+        </div>
+        <div className="tap-hint">Tap a station to start it, stop it or settle it.</div>
+      </figure>
     </div>
   );
 }

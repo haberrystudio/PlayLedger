@@ -43,7 +43,8 @@ import {
 } from "./actions";
 import { Card, Field, PageHead } from "./components/manage-ui";
 import GameArt, { gameColour as colourFor } from "./components/game-art";
-import { FloorMap, StateGlyph } from "./components/floor-map";
+import { FloorMap, StateGlyph, type FloorPanelInfo, type MapCard } from "./components/floor-map";
+import { FloorPhone } from "./components/floor-phone";
 import { useTimeUpAlerts } from "./components/time-alerts";
 import { GAME_CATALOG, GAME_CATEGORIES, searchGameTypes, suggestStationName, type GameCategory } from "./components/game-catalog";
 import { SessionPanel } from "./components/session-panel";
@@ -180,10 +181,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       /* private mode: the snooze lasts until reload */
     }
   };
-  // a phone is too narrow for the room shape
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 760px)").matches) setCardLayout("list");
-  }, []);
+  // on a phone the floor map is drawn as the phone app (floor-phone.tsx), so it stays the default there too
   const [floorFilter, setFloorFilter] = useState<string>("ALL");
   const [zoneFilter, setZoneFilter] = useState<string>("ALL");
   const [gameFilter, setGameFilter] = useState<string>("");
@@ -451,6 +449,58 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         notify("err", err.message);
       }
     });
+  };
+
+  // ---- the floor view (desktop board and phone app share these) ----
+  const unpaidSlips = billingSlips.filter((b: any) => b.paymentStatus === "awaiting_payment" || b.paymentStatus === "unpaid");
+  const dueByStation = new Map<string, number>();
+  for (const b of unpaidSlips) dueByStation.set(b.stationName, (dueByStation.get(b.stationName) ?? 0) + b.totalPaise / 100);
+  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+
+  const stationCard = (st: any): MapCard => {
+    const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
+    const sess = st.sessions?.[0];
+    if (!sess) {
+      if (st.status === "maintenance") return { tone: "pay", state: st.status, word: "Repair", tt: "Repair", ta: "Not in use" };
+      const due = dueByStation.get(st.name) ?? 0;
+      // a bill is waiting, but the station is already free for the next players, so it stays startable
+      if (st.status === "ready" && due > 0) return { tone: "free", due: true, state: st.status, word: "Free", tt: "Free", ta: `${inr(due)} to collect`, amount: inr(due) };
+      return { tone: "free", state: st.status, word: words[st.status] ?? st.status, tt: "Free", ta: "Ready to play" };
+    }
+    const timers = computeLiveTimers(sess, nowMs);
+    const limit = sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;
+    const left = limit !== null ? limit - timers.activeSeconds : null;
+    const state: string = st.status === "occupied" && left !== null && left <= 0 ? "over" : st.status;
+    const amount = inr(estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule));
+    const time = state === "over" ? `+${formatDuration(-(left ?? 0))}` : formatDuration(left ?? timers.activeSeconds);
+    return {
+      tone: state === "paused" ? "pay" : "run",
+      paused: state === "paused",
+      over: state === "over",
+      state,
+      word: words[state] ?? state,
+      time,
+      timeLabel: state === "over" ? "Over" : left !== null ? "Left" : "Played",
+      progress: limit !== null ? timers.activeSeconds / limit : undefined,
+      amount,
+      tt: time,
+      ta: state === "paused" ? `Paused, ${amount} so far` : state === "over" ? `Time up, ${amount} so far` : `${amount} so far`,
+    };
+  };
+  const floorCards = stations.map((st: any) => stationCard(st).tone);
+  const floorPanel: FloorPanelInfo = {
+    title: center.name,
+    subtitle: [center.district, center.state].filter(Boolean).join(", ") || "Live floor",
+    collect: inr(unpaidSlips.reduce((sum: number, b: any) => sum + b.totalPaise / 100, 0)),
+    today: inr(Number(kpis.todayRevenueInr) || 0),
+    run: floorCards.filter((t) => t === "run").length,
+    free: floorCards.filter((t) => t === "free").length,
+    pay: unpaidSlips.length,
+    feed: toast?.text,
+  };
+  const collectStation = (st: any) => {
+    const slip = unpaidSlips.find((b: any) => b.stationName === st.name);
+    if (slip) setActiveSlip(slip);
   };
 
   // End the picked running sessions, then merge every picked bill into one.
@@ -996,33 +1046,34 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                 </>
                 )}
                 {cardLayout === "map" ? (
-                  <FloorMap
-                    stations={stations}
-                    floorPlan={center.floorPlan}
-                    layoutKey={center.id}
-                    card={(st: any) => {
-                      const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
-                      const sess = st.sessions?.[0];
-                      if (!sess) return { state: st.status, word: words[st.status] ?? st.status };
-                      const timers = computeLiveTimers(sess, nowMs);
-                      const limit = sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;
-                      const left = limit !== null ? limit - timers.activeSeconds : null;
-                      const state: string = st.status === "occupied" && left !== null && left <= 0 ? "over" : st.status;
-                      return {
-                        state,
-                        word: words[state] ?? state,
-                        time: state === "over" ? `+${formatDuration(-(left ?? 0))}` : formatDuration(left ?? timers.activeSeconds),
-                        timeLabel: state === "over" ? "Over" : left !== null ? "Left" : "Played",
-                        progress: limit !== null ? timers.activeSeconds / limit : undefined,
-                        amount: `₹${estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule).toLocaleString("en-IN")}`,
-                      };
-                    }}
-                    onPick={(st: any) => {
-                      if (st.status === "ready") setStartStation(st);
-                      else if (st.status === "maintenance") handleToggleMaintenance(st);
-                      else if (st.sessions?.[0]) setDetailSession({ ...st.sessions[0], station: st });
-                    }}
-                  />
+                  <>
+                    <div className="lf-desk">
+                      <FloorMap
+                        stations={stations}
+                        floorPlan={center.floorPlan}
+                        layoutKey={center.id}
+                        panel={floorPanel}
+                        card={stationCard}
+                        onPick={(st: any) => {
+                          if (st.status === "ready") setStartStation(st);
+                          else if (st.status === "maintenance") handleToggleMaintenance(st);
+                          else if (st.sessions?.[0]) setDetailSession({ ...st.sessions[0], station: st });
+                        }}
+                      />
+                    </div>
+                    <FloorPhone
+                      stations={stations}
+                      card={stationCard}
+                      panel={floorPanel}
+                      products={products}
+                      busy={isPending}
+                      onStart={(st) => setStartStation(st)}
+                      onStop={handleStopSession}
+                      onResume={handleResumeSession}
+                      onAddItem={handleAddDrink}
+                      onCollect={collectStation}
+                    />
+                  </>
                 ) : (
                 <ul className="lx-tiles lx-simple">
                   {[...filteredStations]

@@ -115,13 +115,13 @@ export function FloorPhone({
           <div className="ph-grid">
             {stations.map((st) => {
               const info = card(st);
-              const { kind: k, scene } = kindOf(st.stationType, st.name);
+              const { kind: k, scene, brand } = kindOf(st.stationType, st.name);
               return (
                 <div
                   key={st.id}
                   role="button"
                   tabIndex={0}
-                  className={`pc ${info.tone}`}
+                  className={`pc${brand ? ` b-${brand}` : ""} ${info.tone}${info.paused ? " paused" : ""}`}
                   onClick={() => pick(String(st.id))}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -164,7 +164,7 @@ export function FloorPhone({
                   </b>
                   <span className={`ph-state ${openInfo.tone}`}>{pillLabel}</span>
                 </div>
-                <div className={`sh-scr ${openInfo.tone}`}>
+                <div className={`sh-scr ${openInfo.tone}${openInfo.paused ? " paused" : ""}`}>
                   <PhoneArt kind={kind.kind} scene={kind.scene} stationType={open.stationType} />
                 </div>
                 <div className="sh-mid">

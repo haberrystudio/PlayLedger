@@ -274,12 +274,6 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
 .lf .plan .tile.k-pc .tt{font-size:.9rem}
 .lf .plan .tile.k-pod .ta,
 .lf .plan .tile.k-pc .ta{display:none}
-.lf .pl-counter{position:absolute;left:3%;top:70%;width:52%;height:26%;border-radius:14px;background:linear-gradient(#2a4338,#162a22);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 24px -12px rgba(0,0,0,.85);display:grid;align-content:center;justify-items:start;padding:0 5%;transition:box-shadow .4s}
-.lf .pl-counter.hit{box-shadow:0 0 0 2px var(--yellow),0 0 40px rgba(255,207,61,.6)}
-.lf .pl-counter .pl-lbl{font:600 .66rem var(--body);color:var(--faint);text-transform:uppercase;letter-spacing:.08em}
-.lf .pl-counter b{font:800 clamp(1.3rem,3.2vw,2.1rem) var(--display);color:var(--yellow);letter-spacing:-.03em;line-height:1}
-.lf .pl-counter small{font-size:.7rem;color:var(--dim)}
-.lf .pl-counter .pos{position:absolute;right:6%;top:18%;width:22%;height:44%;border-radius:6px;background:#05100c;border:2px solid #34574a}
 .lf .pl-legend{position:absolute;right:3%;top:74%;display:grid;gap:6px;font-size:.72rem;color:var(--dim)}
 .lf .pl-legend span{display:flex;align-items:center;gap:7px}
 .lf .pl-legend i{width:9px;height:9px;border-radius:50%}
@@ -327,7 +321,6 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
 .lf .lf-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 12px; }
 .lf .lf-foot .pl-legend { position: static; display: flex; gap: 14px; flex-wrap: wrap; }
 .lf .lf-foot .pl-door { position: static; margin-left: auto; }
-.lf .lf-foot .pl-counter { position: static; width: min(260px, 100%); height: auto; padding: 12px 16px; }
 .lf .tap-hint { margin-top: 12px; }
 .lf .tabs button { min-height: 44px; }
 .lf .tabs button:hover { color: var(--ink); }
@@ -349,13 +342,7 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
 .lf .phv .ph-btn[disabled] { opacity: 0.4; cursor: default; }
 .lf .phv .lf-scrim { position: absolute; inset: 0; z-index: 2; border: 0; padding: 0; background: rgba(2, 14, 10, 0.55); cursor: pointer; }
 
-/* the counter keeps its text inside, whatever shape the desk has on the floor plan */
 .lf .plan { container-type: inline-size; }
-.lf .plan .pl-counter { padding: 6px 8%; }
-.lf .plan .pl-counter b { font-size: clamp(13px, 2.6cqw, 30px); }
-.lf .plan .pl-counter .pl-lbl { font-size: clamp(9px, 1cqw, 12px); }
-.lf .plan .pl-counter small { font-size: clamp(9px, 1.2cqw, 13px); }
-.lf .plan .pl-counter .pos { display: none; }
 
 
 /* the sheet grows with its content instead of being 75% of a fixed phone */
@@ -428,4 +415,64 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
   .lx-floor[data-view="grid"][data-layout="map"] .lx-due button { flex: none; min-height: 44px; margin: 0; }
 }
 
+/* A running console glows in its platform colour. */
+.lf .plan .tile.b-ps.run .deco { box-shadow: 0 0 0 1px rgba(88, 150, 255, 0.6), 0 0 38px -4px rgba(60, 110, 255, 0.5), 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile.b-xbox.run .deco { box-shadow: 0 0 0 1px rgba(98, 220, 120, 0.6), 0 0 38px -4px rgba(60, 190, 90, 0.5), 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile.b-ps.run .bd { border-color: rgba(88, 150, 255, 0.65); }
+.lf .plan .tile.b-xbox.run .bd { border-color: rgba(98, 220, 120, 0.65); }
 
+/* Drawn machines (floor-machines.tsx): one picture on top and the name plate below, like the gaming PC.
+   Free: dark and still. Running: full colour, the "lit" parts switch on and the picture moves. */
+.lf .mx { position: absolute; inset: 0; pointer-events: none; }
+.lf .mx > svg { display: block; width: 100%; height: 100%; filter: saturate(0.4) brightness(0.62); transition: filter 0.5s; }
+.lf .run .mx > svg, .lf .sh-scr.run .mx > svg { filter: drop-shadow(0 0 7px rgba(110, 170, 255, 0.35)); }
+.lf .pay .mx > svg { filter: saturate(0.6) brightness(0.75); }
+.lf .mx .lit { opacity: 0; transition: opacity 0.5s; }
+.lf .run .mx .lit, .lf .paused .mx .lit { opacity: 1; }
+.lf .mx-pause { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 1px 7px; border-radius: 999px; background: rgba(80, 20, 14, 0.88); color: #fff; font: 800 0.56rem var(--display); letter-spacing: 0.06em; text-transform: uppercase; opacity: 0; }
+.lf .paused .mx-pause { opacity: 1; }
+/* the machine stands a little taller than its card, so the plate never covers its feet */
+.lf .plan .tile .mx { left: 4%; right: 4%; top: -13%; bottom: auto; height: 63%; }
+.lf .plan .tile:has(.mx) .deco::after, .lf .plan .tile:has(.mx) .pp { display: none; }
+.lf .pc-art .mx, .lf .sh-scr .mx { inset: 4%; }
+
+.lf .mx [class*="m-"] { transform-box: fill-box; transform-origin: center; animation: 2s ease-in-out infinite paused; }
+.lf .run .mx [class*="m-"] { animation-play-state: running; }
+.lf .mx .m-dash { animation-name: lfm-dash; animation-duration: 0.4s; animation-timing-function: linear; }
+.lf .mx .m-sway { animation-name: lfm-sway; }
+.lf .mx .m-roll { animation-name: lfm-roll; animation-duration: 5s; }
+.lf .mx .m-step { animation-name: lfm-step; animation-timing-function: steps(3); animation-direction: alternate; }
+.lf .mx .m-shot { animation-name: lfm-shot; animation-duration: 0.7s; animation-timing-function: linear; }
+.lf .mx .m-blink { animation-name: lfm-blink; animation-duration: 1.4s; }
+.lf .mx .m-sing { animation-name: lfm-sing; animation-duration: 3s; animation-timing-function: linear; }
+.lf .mx .m-climb { animation-name: lfm-climb; animation-duration: 1.5s; animation-timing-function: linear; }
+.lf .mx .m-throw { animation-name: lfm-throw; animation-duration: 1.8s; }
+.lf .mx .m-bowl { animation-name: lfm-bowl; animation-duration: 2.6s; animation-timing-function: ease-in; }
+.lf .mx .m-arc { animation-name: lfm-arc; animation-duration: 2.4s; }
+.lf .mx .m-slide { animation-name: lfm-slide; }
+.lf .mx .m-kick { animation-name: lfm-kick; animation-duration: 1.2s; }
+.lf .mx .m-kick.late { animation-delay: -0.6s; }
+.lf .mx .m-bob { animation-name: lfm-bob; }
+.lf .mx .m-thump { animation-name: lfm-thump; animation-duration: 0.6s; }
+.lf .mx .m-dart { animation-name: lfm-dart; animation-duration: 2.4s; animation-timing-function: ease-out; }
+.lf .mx .m-hop { animation-name: lfm-hop; animation-duration: 1.2s; }
+/* a paused blink would still show its first frame, so a free machine drops the animations altogether */
+.lf .free .mx [class*="m-"], .lf .pay:not(.paused) .mx [class*="m-"] { animation: none; }
+@keyframes lfm-dash { to { stroke-dashoffset: -10; } }
+@keyframes lfm-sway { 0%, 100% { transform: translateX(-9px); } 50% { transform: translateX(9px); } }
+@keyframes lfm-roll { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes lfm-step { from { transform: translateX(-12px); } to { transform: translateX(12px); } }
+@keyframes lfm-shot { from { transform: translateY(0); } to { transform: translateY(-34px); } }
+@keyframes lfm-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes lfm-sing { from { stroke-dashoffset: 54; } to { stroke-dashoffset: 0; } }
+@keyframes lfm-climb { from { transform: translateY(26px); } to { transform: translateY(-34px); } }
+@keyframes lfm-throw { 0% { transform: none; } 45% { transform: translateY(-50px) scale(0.75); } 75%, 100% { transform: translateY(-8px) scale(0.75); opacity: 0; } }
+@keyframes lfm-bowl { 0%, 15% { transform: none; } 75% { transform: translateY(-49px) scale(0.32); opacity: 1; } 80%, 100% { transform: translateY(-49px) scale(0.32); opacity: 0; } }
+@keyframes lfm-arc { 0%, 100% { transform: translate(-40px, 0); } 25% { transform: translate(0, -22px); } 50% { transform: translate(40px, 0); } 75% { transform: translate(0, -22px); } }
+@keyframes lfm-slide { 0%, 100% { transform: translate(-28px, 3px); } 50% { transform: translate(28px, -5px); } }
+@keyframes lfm-kick { 0%, 100% { transform: translateY(-3px); } 50% { transform: translateY(3px); } }
+@keyframes lfm-bob { 0%, 100% { transform: none; } 50% { transform: translateY(-4px); } }
+@keyframes lfm-thump { 50% { transform: scale(1.12); } }
+@keyframes lfm-dart { 0% { transform: translate(50px, -24px); opacity: 0; } 25%, 85% { transform: none; opacity: 1; } 100% { opacity: 0; } }
+@keyframes lfm-hop { 0%, 100% { transform: none; } 50% { transform: translateY(-36px); } }
+@media (prefers-reduced-motion: reduce) { .lf .mx [class*="m-"] { animation: none; } }

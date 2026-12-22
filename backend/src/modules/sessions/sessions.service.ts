@@ -16,9 +16,14 @@ import {
   calculateSegmentBillingPaise,
   type RateSegmentInput,
 } from '../pricing/billing';
+import { cleanAdvance, recordTenders } from '../billing/tenders';
 
 function toInrInt(paise: number) {
   return Math.round(paise / 100);
+}
+
+function newSlipNumber() {
+  return `PL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
 }
 
 interface PauseLogEntry {
@@ -98,11 +103,20 @@ export class SessionsService {
       controllersCheckedOut?: number;
       extraControllers?: number;
       sourceType?: string;
+      startedMinutesAgo?: number;
+      advancePayments?: unknown;
     };
 
     if (!input.stationId) {
       throw new BadRequestException('Please select a station.');
     }
+    const startedMinutesAgo = Number(input.startedMinutesAgo ?? 0);
+    if (!Number.isInteger(startedMinutesAgo) || startedMinutesAgo < 0 || startedMinutesAgo > 720) {
+      throw new BadRequestException('A session can start at most 12 hours ago.');
+    }
+    const advance = cleanAdvance(input.advancePayments);
+    const advancePaise = advance.reduce((sum, t) => sum + t.amountPaise, 0);
+    if (advancePaise > 0) this.access.assertPermission(principal, 'billing:collect');
 
     return this.idempotency.execute({
       scopeKey: `venue:${venueId}:session:start`,
@@ -120,8 +134,41 @@ export class SessionsService {
           throw new BadRequestException('Station is currently under maintenance.');
         }
 
-        const rateInfo = this.pricing.resolveStationRatesPaise(station, venue);
-        const now = new Date();
+        const now = new Date(Date.now() - startedMinutesAgo * 60_000);
+        const rateInfo = this.pricing.resolveStationRatesPaise(station, venue, now);
+
+        if (startedMinutesAgo > 0) {
+          const clash = await this.prisma.session.findFirst({
+            where: { stationId: station.id, endedAt: { gt: now } },
+            orderBy: { endedAt: 'desc' },
+            select: { endedAt: true },
+          });
+          if (clash?.endedAt) {
+            const ended = clash.endedAt.toLocaleTimeString('en-IN', {
+              hour: 'numeric',
+              minute: '2-digit',
+              timeZone: 'Asia/Kolkata',
+            });
+            throw new BadRequestException(
+              `The last game on ${station.name} ended at ${ended}. Choose a later start time.`,
+            );
+          }
+        }
+
+        const member = input.customerId
+          ? await this.prisma.customerProfile.findFirst({
+              where: { id: input.customerId, venueId },
+              select: { id: true, name: true, phone: true },
+            })
+          : null;
+        if (input.customerId && !member) throw new NotFoundException('Member not found.');
+
+        const openShift = advancePaise
+          ? await this.prisma.shift.findFirst({
+              where: { venueId, status: 'open' },
+              orderBy: { openedAt: 'desc' },
+            })
+          : null;
         const playerCount = Math.max(
           1,
           Math.min(12, Math.round(Number(input.playerCount) || 1)),
@@ -198,10 +245,11 @@ export class SessionsService {
               data: {
                 venueId,
                 stationId: station.id,
-                customerId: input.customerId || null,
+                customerId: member?.id ?? null,
                 bookingId: input.bookingId || null,
-                customerName: input.customerName?.trim() || 'Walk-in Guest',
-                customerPhone: input.customerPhone?.trim() || null,
+                customerName:
+                  member?.name || String(input.customerName ?? '').trim().slice(0, 80) || 'Walk-in Guest',
+                customerPhone: input.customerPhone?.trim() || member?.phone || null,
                 groupName: String(input.groupName ?? '').trim().slice(0, 60) || null,
                 sessionMode,
                 sourceType: input.sourceType || (input.bookingId ? 'booking' : 'walk_in'),
@@ -210,9 +258,9 @@ export class SessionsService {
                 extraControllers,
                 startedAt: now,
                 durationMinutes,
-                hourlyRateInr: toInrInt(rateInfo.hourlyRatePaise),
-                halfHourRateInr: toInrInt(rateInfo.halfHourRatePaise),
-                rateAmount: toInrInt(rateInfo.hourlyRatePaise),
+                hourlyRateInr: toInrInt(initialSegment.hourlyRatePaise),
+                halfHourRateInr: toInrInt(initialSegment.halfHourRatePaise),
+                rateAmount: toInrInt(initialSegment.hourlyRatePaise),
                 rateSegments: [initialSegment] as unknown as object,
                 transferHistory: [],
                 status: 'active',
@@ -229,6 +277,39 @@ export class SessionsService {
               });
             }
 
+            // The advance is real money received now, so it is saved as a payment on the session's open bill.
+            if (advancePaise > 0) {
+              const bill = await tx.billingSlip.create({
+                data: {
+                  slipNumber: newSlipNumber(),
+                  venueId,
+                  sessionId: s.id,
+                  customerId: s.customerId,
+                  shiftId: openShift?.id || null,
+                  billType: 'session',
+                  stationName: station.name,
+                  stationType: station.stationType,
+                  customerName: s.customerName,
+                  startedAt: now,
+                  endedAt: now,
+                  paidPaise: advancePaise,
+                  paymentStatus: 'draft_open',
+                  issuedBy: principal.email,
+                },
+              });
+              const saved = await recordTenders(tx, {
+                venueId,
+                billId: bill.id,
+                shiftId: openShift?.id || null,
+                collectedBy: principal.email,
+                tenders: advance,
+              });
+              await tx.billingSlip.update({
+                where: { id: bill.id },
+                data: { paymentMethod: saved.paymentMethod },
+              });
+            }
+
             await this.audit.record(
               {
                 actorEmail: principal.email,
@@ -238,7 +319,7 @@ export class SessionsService {
                 action: 'session.started',
                 entityType: 'Session',
                 entityId: s.id,
-                details: `Started ${sessionMode} session on ${station.name} for "${s.customerName}" (${playerCount} players, ${extraControllers} extra controllers).`,
+                details: `Started ${sessionMode} session on ${station.name} for "${s.customerName}" (${playerCount} players, ${extraControllers} extra controllers).${startedMinutesAgo ? ` Start time set ${startedMinutesAgo} min earlier.` : ''}${advancePaise ? ` Advance ₹${(advancePaise / 100).toFixed(2)} [${advance.map((t) => t.method).join('+')}].` : ''}`,
               },
               tx,
             );
@@ -372,10 +453,9 @@ export class SessionsService {
           where: { sessionId: existing.id },
         });
         if (!bill) {
-          const slipNumber = `PL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
           bill = await tx.billingSlip.create({
             data: {
-              slipNumber,
+              slipNumber: newSlipNumber(),
               venueId,
               sessionId: existing.id,
               customerId: existing.customerId,
@@ -826,6 +906,10 @@ export class SessionsService {
           (subtotalPaise * Math.max(0, principal.venue.taxRatePercent)) / 100,
         );
         const totalPaise = Math.max(0, subtotalPaise + taxPaise - depositAppliedPaise);
+        // An advance taken at the start may cover part or all of the bill.
+        const paidPaise = existing.billingSlip?.paidPaise ?? 0;
+        const paymentStatus =
+          paidPaise >= totalPaise ? 'paid' : paidPaise > 0 ? 'partial' : 'awaiting_payment';
 
         const openShift = await this.prisma.shift.findFirst({
           where: { venueId, status: 'open' },
@@ -853,10 +937,9 @@ export class SessionsService {
 
           let bill = existing.billingSlip;
           if (!bill) {
-            const slipNumber = `PL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 89)}`;
             bill = await tx.billingSlip.create({
               data: {
-                slipNumber,
+                slipNumber: newSlipNumber(),
                 venueId,
                 sessionId: existing.id,
                 customerId: existing.customerId,
@@ -911,10 +994,21 @@ export class SessionsService {
                 taxPaise,
                 depositAppliedPaise,
                 totalPaise,
-                paymentStatus: totalPaise === 0 ? 'paid' : 'awaiting_payment',
+                paymentStatus,
+                ...(paymentStatus === 'paid' ? { paidAt: endedAt } : {}),
               },
               include: { items: true },
             });
+            // Fully covered by the advance: this is the moment the visit counts, as when a bill is collected.
+            if (paymentStatus === 'paid' && paidPaise > 0 && existing.customerId) {
+              await tx.customerProfile.update({
+                where: { id: existing.customerId },
+                data: {
+                  visitCount: { increment: 1 },
+                  loyaltyPoints: { increment: Math.floor(totalPaise / 10000) },
+                },
+              });
+            }
           }
 
           if (billing.playSubtotalPaise > 0) {
@@ -956,7 +1050,7 @@ export class SessionsService {
               action: 'session.ended_play',
               entityType: 'BillingSlip',
               entityId: bill.id,
-              details: `Ended play on ${existing.station.name}. Station released. Bill ${bill.slipNumber} (₹${(totalPaise / 100).toFixed(2)}) awaiting payment.`,
+              details: `Ended play on ${existing.station.name}. Station released. Bill ${bill.slipNumber} (₹${(totalPaise / 100).toFixed(2)}) ${paidPaise ? `with ₹${(paidPaise / 100).toFixed(2)} paid in advance` : 'awaiting payment'}.`,
             },
             tx,
           );

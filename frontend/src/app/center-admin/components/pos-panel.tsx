@@ -400,7 +400,7 @@ export function CounterPosPanel({
                   data-on={activeBill?.id === b.id}
                   style={{ "--game": gameColour(game, games) } as import("react").CSSProperties}
                 >
-                  {["awaiting_payment", "unpaid"].includes(b.paymentStatus) && (
+                  {due && (
                     <input
                       type="checkbox"
                       checked={groupIds.includes(b.id)}
@@ -416,7 +416,7 @@ export function CounterPosPanel({
                     </span>
                     <span>
                       <b>{fmtRs(due ? remP : totalP)}</b>
-                      <small>{b.paymentStatus === "paid" ? "Paid" : b.paymentStatus === "partial" ? "Part paid" : due ? "To collect" : b.paymentStatus.replace("_", " ")}</small>
+                      <small>{b.paymentStatus === "paid" ? "Paid" : b.paymentStatus === "partial" ? "Part paid" : b.paymentStatus === "draft_open" ? "Playing now" : due ? "To collect" : b.paymentStatus.replace("_", " ")}</small>
                     </span>
                   </button>
                 </li>

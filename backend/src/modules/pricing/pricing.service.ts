@@ -13,8 +13,7 @@ export class PricingService {
     private readonly audit: AuditService,
   ) {}
 
-  isPeakOrWeekendRate(venue: { peakStartHour: number; peakEndHour: number }) {
-    const now = new Date();
+  isPeakOrWeekendRate(venue: { peakStartHour: number; peakEndHour: number }, now = new Date()) {
     const istOffsetMin = 330;
     const ist = new Date(now.getTime() + (istOffsetMin + now.getTimezoneOffset()) * 60000);
     const day = ist.getDay();
@@ -42,13 +41,14 @@ export class PricingService {
       weekendMultiplierPct: number;
       extraControllerRatePaise: number;
     },
+    at = new Date(),
   ) {
     const baseHourly =
       station.hourlyRatePaise > 0 ? station.hourlyRatePaise : station.hourlyRateInr * 100;
     const baseHalfHour =
       station.halfHourRatePaise > 0 ? station.halfHourRatePaise : station.halfHourRateInr * 100;
 
-    const { isWeekend, isPeak } = this.isPeakOrWeekendRate(venue);
+    const { isWeekend, isPeak } = this.isPeakOrWeekendRate(venue, at);
     let effectiveHourly = baseHourly;
     let effectiveHalfHour = baseHalfHour;
 

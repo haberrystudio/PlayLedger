@@ -68,6 +68,7 @@ export function decide(e: CounterEvent, state: Row): Row {
   check(t, 'Station missing');
   if (path === 'sessions/start') {
     check(t.status === 'ready' && !s && !b.bookingId, 'Only ready walk-in stations can start offline');
+    check(!(b.advancePayments as unknown[] | undefined)?.length && !b.startedMinutesAgo, 'An advance or an earlier start time needs internet');
     const playerCount = integer(b.playerCount ?? 1, 1, 12);
     const extraControllers = integer(b.extraControllers ?? 0, 0, 8);
     const table = cleanPlayerPriceTable(t.playerPriceTable);

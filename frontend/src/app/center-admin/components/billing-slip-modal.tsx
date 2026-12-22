@@ -8,6 +8,7 @@ interface BillingSlipModalProps {
   isPending: boolean;
   onClose: () => void;
   onSettle: (slipId: string, method: string) => Promise<void>;
+  onGiveBack?: (slip: any, amountPaise: number, method: "cash" | "upi") => void;
 }
 
 export function formatDuration(totalSeconds: number) {
@@ -43,7 +44,8 @@ export function buildBillText(slip: any, center: any) {
   }
   if (slip.taxInr > 0) lines.push(`GST: ${inr(slip.taxInr)}`);
   lines.push("", `*Total: ${inr(slip.totalInr)}*`);
-  lines.push(slip.paymentStatus === "paid" ? `Paid by ${String(slip.paymentMethod).toUpperCase()}. Thank you!` : "Payment pending.");
+  if (slip.paymentStatus === "partial") lines.push(`Advance paid: ${inr(slip.paidPaise / 100)}`, `*Left to pay: ${inr(slip.totalInr - slip.paidPaise / 100)}*`);
+  else lines.push(slip.paymentStatus === "paid" ? `Paid by ${String(slip.paymentMethod).toUpperCase()}. Thank you!` : "Payment pending.");
   return lines.join("\n");
 }
 
@@ -56,7 +58,7 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: "war
   );
 }
 
-export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }: BillingSlipModalProps) {
+export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, onGiveBack }: BillingSlipModalProps) {
   const [payMethod, setPayMethod] = useState<"upi" | "cash" | "card">("upi");
 
   if (!slip) return null;
@@ -64,6 +66,9 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }:
   const isGroup = slip.billType === "group";
   const paid = slip.paymentStatus === "paid";
   const items: any[] = slip.items ?? [];
+  const paidInr = (slip.paidPaise || 0) / 100;
+  const dueInr = Math.max(0, slip.totalInr - paidInr);
+  const changePaise = paid ? Math.max(0, (slip.paidPaise || 0) - (slip.refundedPaise || 0) - (slip.totalPaise || 0)) : 0;
   const hasRates = Number(slip.hourlyRateInr) > 0 || Number(slip.halfHourRateInr) > 0;
 
   return (
@@ -138,6 +143,8 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }:
             <Row label={slip.billingRule === "pro_rata" ? "Rate (charged by the minute)" : "Rate"} value={`${inr(slip.hourlyRateInr)} / hour`} />
           )}
           {Number(slip.taxInr) > 0 && <Row label="GST" value={inr(slip.taxInr)} />}
+          {paidInr > 0 && (!paid || changePaise > 0) && <Row label="Advance paid" value={inr(paidInr)} />}
+          {paidInr > 0 && !paid && <Row label="Left to pay" value={inr(dueInr)} />}
         </div>
 
         {/* Take the money */}
@@ -164,8 +171,21 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }:
               onClick={() => onSettle(slip.id, payMethod)}
               className="mt-3 min-h-14 w-full rounded-full bg-[#c8f031] text-base font-extrabold text-[#141a00] shadow-[0_10px_24px_-12px_rgba(255,90,31,0.7)] transition hover:bg-[#c8f031] active:scale-[0.98] disabled:opacity-60"
             >
-              {isPending ? "Saving…" : `Collect ${inr(slip.totalInr)} · ${payMethod.toUpperCase()}`}
+              {isPending ? "Saving…" : `Collect ${inr(dueInr)} · ${payMethod.toUpperCase()}`}
             </button>
+          </div>
+        )}
+        {changePaise > 0 && onGiveBack && (
+          <div className="mt-5 rounded-2xl bg-white/[0.05] p-4 print:hidden">
+            <p className="font-bold text-white">Give back {inr(changePaise / 100)}</p>
+            <p className="mt-1 text-zinc-400">The advance was more than the bill. Press how you returned it.</p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              {(["cash", "upi"] as const).map((m) => (
+                <button key={m} type="button" disabled={isPending} onClick={() => onGiveBack(slip, changePaise, m)} className="min-h-12 rounded-full bg-[#c8f031] font-bold text-[#141a00] disabled:opacity-60">
+                  {m === "upi" ? "By UPI" : "In cash"}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         {paid && slip.paidAt && (

@@ -437,6 +437,9 @@ export async function startSessionAction(data: {
   sessionMode?: string;
   playerCount?: number;
   extraControllers?: number;
+  customerId?: string;
+  startedMinutesAgo?: number;
+  advancePayments?: { method: "cash" | "upi"; amountPaise: number }[];
 }, opts?: { quiet?: boolean }) {
   const res = await startSession(await requireCenterToken(), data);
   if (!opts?.quiet) revalidatePath("/center-admin");

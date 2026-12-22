@@ -10,6 +10,7 @@ import { OutboxService } from '../../common/outbox/outbox.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
+import { recordTenders } from './tenders';
 
 function toInrInt(paise: number) {
   return Math.round(paise / 100);
@@ -85,13 +86,15 @@ export class BillingService {
     const netPaid = Math.max(0, collectedPaise - refundedPaise);
 
     let paymentStatus = bill.paymentStatus;
-    if (refundedPaise > 0 && netPaid === 0 && collectedPaise > 0) {
+    if (bill.paymentStatus === 'draft_open') {
+      // Still playing: an advance or a snack must not close the bill before the session ends.
+    } else if (refundedPaise > 0 && netPaid === 0 && collectedPaise > 0) {
       paymentStatus = 'refunded';
     } else if (collectedPaise >= totalPaise && totalPaise > 0) {
       paymentStatus = 'paid';
     } else if (collectedPaise > 0) {
       paymentStatus = 'partial';
-    } else if (bill.paymentStatus !== 'draft_open') {
+    } else {
       paymentStatus = 'awaiting_payment';
     }
 
@@ -212,12 +215,13 @@ export class BillingService {
       where: {
         id: { in: input.billIds },
         venueId,
-        paymentStatus: { in: ['awaiting_payment', 'unpaid'] },
+        paymentStatus: { in: ['awaiting_payment', 'unpaid', 'partial'] },
       },
       include: { items: true },
     });
 
-    if (sources.length < 2) {
+    // Never drop a picked bill silently: its money would be missed.
+    if (sources.length !== new Set(input.billIds).size) {
       throw new BadRequestException(
         'Selected bills must be awaiting payment and belong to this center.',
       );
@@ -280,9 +284,19 @@ export class BillingService {
           });
         }
 
+        // An advance already paid on this bill counts towards the group bill.
+        if (src.paidPaise > 0) {
+          await tx.counterPayment.updateMany({
+            where: { billId: src.id, venueId },
+            data: { billId: merged.id },
+          });
+        }
+
         await tx.billingSlip.update({
           where: { id: src.id },
           data: {
+            paidPaise: 0,
+            refundedPaise: 0,
             paymentStatus: 'merged_into_group',
             notes: `Merged into group bill ${slipNumber}`,
           },
@@ -492,56 +506,17 @@ export class BillingService {
             p.amountPaise <= 0 || !['cash','upi','card','pass_credit'].includes(p.method)) ||
             tenders.reduce((n,p)=>n+p.amountPaise,0) > bill.totalPaise - bill.paidPaise)
             throw new BadRequestException('Invalid payment or balance changed. Refresh the bill.');
-          let cashDeltaPaise = 0;
-          let upiDeltaPaise = 0;
-          let cardDeltaPaise = 0;
-          const methodsUsed: string[] = [];
-
-          for (const p of input.payments!) {
-            const amountPaise = Math.round(Number(p.amountPaise) || 0);
-            if (amountPaise <= 0) continue;
-            const method = ['cash', 'upi', 'card', 'pass_credit'].includes(p.method)
-              ? p.method
-              : 'cash';
-            methodsUsed.push(method);
-
-            const verificationMode =
-              p.verificationMode === 'provider_confirmed'
-                ? 'provider_confirmed'
-                : 'manual_recorded';
-
-            await tx.counterPayment.create({
-              data: {
-                venueId,
-                billId: bill.id,
-                shiftId: openShift?.id || null,
-                amountPaise,
-                paymentMethod: method,
-                verificationMode,
-                providerRef: p.providerRef?.trim() || null,
-                collectedBy: principal.email,
-              },
-            });
-
-            if (method === 'cash') cashDeltaPaise += amountPaise;
-            if (method === 'upi') upiDeltaPaise += amountPaise;
-            if (method === 'card') cardDeltaPaise += amountPaise;
-          }
-
-          if (openShift) {
-            await tx.shift.update({
-              where: { id: openShift.id, status: 'open' },
-              data: {
-                currentCashPaise: { increment: cashDeltaPaise },
-                expectedCashPaise: { increment: cashDeltaPaise },
-                totalUpiPaise: { increment: upiDeltaPaise },
-                totalCardPaise: { increment: cardDeltaPaise },
-                currentCash: { increment: toInrInt(cashDeltaPaise) },
-                totalUpi: { increment: toInrInt(upiDeltaPaise) },
-                totalCard: { increment: toInrInt(cardDeltaPaise) },
-              },
-            });
-          }
+          const {
+            byMethod: { cash: cashDeltaPaise, upi: upiDeltaPaise, card: cardDeltaPaise },
+            methods: uniqueMethods,
+            paymentMethod,
+          } = await recordTenders(tx, {
+            venueId,
+            billId: bill.id,
+            shiftId: openShift?.id || null,
+            collectedBy: principal.email,
+            tenders,
+          });
 
           for (const item of bill.items) {
             if (item.itemType === 'product' && item.productId && !item.stockDeducted) {
@@ -573,14 +548,7 @@ export class BillingService {
             }
           }
 
-          const uniqueMethods = Array.from(new Set(methodsUsed));
-          await tx.billingSlip.update({
-            where: { id: bill.id },
-            data: {
-              paymentMethod:
-                uniqueMethods.length > 1 ? 'split' : uniqueMethods[0] || 'cash',
-            },
-          });
+          await tx.billingSlip.update({ where: { id: bill.id }, data: { paymentMethod } });
 
           const updated = await this.recomputeBillTotals(
             tx,
@@ -665,6 +633,9 @@ export class BillingService {
         });
         if (!bill) throw new NotFoundException('Bill not found.');
         this.access.assertSameCenter(bill.venueId, principal);
+        if (bill.paymentStatus === 'draft_open') {
+          throw new BadRequestException('End the session first, then give the money back.');
+        }
 
         const maxRefundable = Math.max(0, bill.paidPaise - bill.refundedPaise);
         const amountPaise = Number(input.amountPaise);

@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
+import { indiaDayStart } from '../expenses/expense-day';
 
 function maskPhone(phone?: string | null) {
   if (!phone) return null;
@@ -41,6 +42,7 @@ export class CentersService {
       equipmentIssues,
       rateRules,
       tournaments,
+      todayPayments,
     ] = await Promise.all([
       this.prisma.venue.findUnique({
         relationLoadStrategy: 'join',
@@ -165,6 +167,11 @@ export class CentersService {
         orderBy: { startsAt: 'desc' },
         include: { entries: true },
       }),
+      this.prisma.counterPayment.groupBy({
+        by: ['isRefund'],
+        where: { venueId, collectedAt: { gte: indiaDayStart(new Date()) } },
+        _sum: { amountPaise: true },
+      }),
     ]);
 
     if (!venue) throw new NotFoundException('Center not found');
@@ -173,10 +180,15 @@ export class CentersService {
     const occupiedStations = stations.filter((s) => s.status === 'occupied').length;
     const pausedStations = stations.filter((s) => s.status === 'paused').length;
     const maintenanceStations = stations.filter((s) => s.status === 'maintenance').length;
-    const todayRevenueInr = billingSlips
-      .filter((s) => s.paymentStatus === 'paid')
-      .reduce((sum, s) => sum + s.totalInr, 0);
-    const unpaidSlipsCount = billingSlips.filter((s) => s.paymentStatus !== 'paid').length;
+    // Money received since midnight in India, minus refunds: the same figure as "Today" on the Money screen.
+    const todayRevenueInr =
+      todayPayments.reduce(
+        (sum, p) => sum + (p.isRefund ? -1 : 1) * (p._sum.amountPaise ?? 0),
+        0,
+      ) / 100;
+    const unpaidSlipsCount = billingSlips.filter((s) =>
+      ['awaiting_payment', 'unpaid', 'partial'].includes(s.paymentStatus),
+    ).length;
 
     return {
       admin: {

@@ -12,6 +12,8 @@ import { SessionLog } from "./components/session-log";
 import { FinancePanel } from "./components/finance-panel";
 import type { FloorStation } from "./components/floor-plan-editor";
 import { BillingSlipModal, formatDuration } from "./components/billing-slip-modal";
+import { EMPTY_DRAFT, StartSession, draftAdvance, draftMinutes, type StartDraft } from "./components/start-session";
+import { sessionRates } from "./components/session-quote";
 import { CounterPosPanel } from "./components/pos-panel";
 import {
   BookingsQueuePanel,
@@ -34,6 +36,7 @@ import {
   resumeSessionAction,
   saveFloorPlanAction,
   settleSlipAction,
+  refundBillPaymentAction,
   startSessionAction,
   stopSessionAction,
   switchBranchCenterAction,
@@ -77,8 +80,8 @@ interface CenterDashboardProps {
     rateRules?: any[];
     bookings?: any[];
     queueEntries?: any[];
-    customerProfiles?: any[];
-    playerPasses?: any[];
+    customers?: any[];
+    passes?: any[];
     stockMovements?: any[];
     equipmentIssues?: any[];
     shifts?: any[];
@@ -120,6 +123,10 @@ function estimateInr(activeSeconds: number, hourly: number, halfHour: number, ru
 }
 
 const EMPTY_OPTIM: Record<string, any> = {};
+
+/** A bill still waiting for money, including one partly covered by an advance. */
+const isUnpaid = (b: any) => ["awaiting_payment", "unpaid", "partial"].includes(b.paymentStatus);
+const dueInr = (b: any) => Math.max(0, b.totalPaise - (b.paidPaise || 0)) / 100;
 
 export function CenterDashboardView({ data }: CenterDashboardProps) {
   const router = useRouter();
@@ -204,15 +211,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
   // Modals & Station Detail Drawer actions
   const [startStation, setStartStation] = useState<FloorStation | null>(null);
-  const [startForm, setStartForm] = useState({
-    customerName: "",
-    customerPhone: "",
-    groupName: "",
-    durationMinutes: 60,
-    sessionMode: "open",
-    playerCount: 1,
-    extraControllers: 0,
-  });
+  // Kept if the server refuses the start, so nothing has to be typed again.
+  const [startDraft, setStartDraft] = useState<StartDraft>(EMPTY_DRAFT);
   const [detailSession, setDetailSession] = useState<any | null>(null);
   const [activeSlip, setActiveSlip] = useState<any | null>(null);
   // Group bill: null = closed, otherwise the row ids ticked when it opened.
@@ -333,38 +333,36 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     return true;
   });
 
-  const handleStartSession = (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStartSession = (draft: StartDraft) => {
     if (!startStation) return;
     const st = startStation;
-    const form = startForm;
+    const advancePayments = draftAdvance(draft);
+    const startedMinutesAgo = Math.round(Number(draft.startedMinutesAgo) || 0);
     const payload = {
       stationId: st.id,
-      customerName: "Walk-in Guest",
-      customerPhone: form.customerPhone,
-      groupName: form.groupName,
-      durationMinutes: form.sessionMode === "open" ? 0 : Number(form.durationMinutes),
-      sessionMode: form.sessionMode,
-      playerCount: Number(form.playerCount || 1),
-      extraControllers: Number(form.extraControllers || 0),
+      customerId: draft.customerId || undefined,
+      customerName: draft.customerName.trim() || "Walk-in Guest",
+      customerPhone: draft.customerPhone,
+      groupName: draft.groupName,
+      durationMinutes: draftMinutes(draft),
+      sessionMode: draft.length === "open" ? "open" : "countdown",
+      playerCount: draft.players,
+      extraControllers: draft.extraControllers,
+      startedMinutesAgo,
+      advancePayments,
     };
+    const startedMs = Date.now() - startedMinutesAgo * 60_000;
+    const rate = sessionRates(st, center, draft.players, startedMs);
+    const paidPaise = advancePayments.reduce((sum, p) => sum + p.amountPaise, 0);
     setStartStation(null);
-    setStartForm({
-      customerName: "",
-      customerPhone: "",
-      groupName: "",
-      durationMinutes: 60,
-      sessionMode: "open",
-      playerCount: 1,
-      extraControllers: 0,
-    });
+    setStartDraft(EMPTY_DRAFT);
     patchStation(st.id, {
       status: "occupied",
       sessions: [
         {
           id: `optimistic-${Date.now()}`,
           status: "active",
-          startedAt: new Date().toISOString(),
+          startedAt: new Date(startedMs).toISOString(),
           pausedAt: null,
           totalPausedSeconds: 0,
           customerName: payload.customerName,
@@ -374,21 +372,21 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           durationMinutes: payload.durationMinutes,
           playerCount: payload.playerCount,
           extraControllers: payload.extraControllers,
-          hourlyRateInr: st.hourlyRateInr,
-          halfHourRateInr: st.halfHourRateInr,
-          billingSlip: null,
+          hourlyRateInr: Math.round(rate.hour / 100),
+          halfHourRateInr: Math.round(rate.half / 100),
+          billingSlip: paidPaise ? { items: [], paidPaise } : null,
         },
       ],
     });
     fast(
       async () => {
         await startSessionAction(payload, { quiet: true });
-        notify("ok", `Session started on ${st.name}.`);
+        notify("ok", `Session started on ${st.name}${paidPaise ? `, ${inr(paidPaise / 100)} advance saved` : ""}.`);
         router.refresh();
       },
       () => {
         setStartStation(st);
-        setStartForm(form);
+        setStartDraft(draft);
       },
     );
   };
@@ -475,7 +473,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     ...new Set<string>(
       [
         ...stations.map((s: any) => s.sessions?.[0]?.groupName),
-        ...billingSlips.filter((b: any) => b.paymentStatus === "awaiting_payment" || b.paymentStatus === "unpaid").map((b: any) => b.session?.groupName),
+        ...billingSlips.filter(isUnpaid).map((b: any) => b.session?.groupName),
       ].filter(Boolean) as string[],
     ),
   ];
@@ -495,12 +493,12 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           station: s.name,
           who: sess.customerName,
           group: sess.groupName ?? "",
-          amountInr: Math.round(estimateInr(secs, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule) * people + controllers + items),
+          amountInr: Math.round(estimateInr(secs, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule) * people + controllers + items - (sess.billingSlip?.paidPaise ?? 0) / 100),
         };
       }),
     ...billingSlips
-      .filter((b: any) => (b.paymentStatus === "awaiting_payment" || b.paymentStatus === "unpaid") && b.billType !== "group")
-      .map((b: any): GroupRow => ({ id: b.id, kind: "waiting", station: b.stationName, who: b.customerName, group: b.session?.groupName ?? "", amountInr: b.totalPaise / 100 })),
+      .filter((b: any) => isUnpaid(b) && b.billType !== "group")
+      .map((b: any): GroupRow => ({ id: b.id, kind: "waiting", station: b.stationName, who: b.customerName, group: b.session?.groupName ?? "", amountInr: dueInr(b) })),
   ];
 
   const handleStopSession = (sessionId: string) => {
@@ -517,9 +515,9 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   };
 
   // ---- the floor view (desktop board and phone app share these) ----
-  const unpaidSlips = billingSlips.filter((b: any) => b.paymentStatus === "awaiting_payment" || b.paymentStatus === "unpaid");
+  const unpaidSlips = billingSlips.filter(isUnpaid);
   const dueByStation = new Map<string, number>();
-  for (const b of unpaidSlips) dueByStation.set(b.stationName, (dueByStation.get(b.stationName) ?? 0) + b.totalPaise / 100);
+  for (const b of unpaidSlips) dueByStation.set(b.stationName, (dueByStation.get(b.stationName) ?? 0) + dueInr(b));
   const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
   const stationCard = (st: any): MapCard => {
@@ -556,7 +554,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const floorPanel: FloorPanelInfo = {
     title: center.name,
     subtitle: [center.district, center.state].filter(Boolean).join(", ") || "Live floor",
-    collect: inr(unpaidSlips.reduce((sum: number, b: any) => sum + b.totalPaise / 100, 0)),
+    collect: inr(unpaidSlips.reduce((sum: number, b: any) => sum + dueInr(b), 0)),
     today: inr(Number(kpis.todayRevenueInr) || 0),
     run: floorCards.filter((t) => t === "run").length,
     free: floorCards.filter((t) => t === "free").length,
@@ -615,6 +613,14 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       () => setActiveSlip(before),
     );
   };
+
+  // The advance was more than the bill: record the money handed back.
+  const handleGiveBack = (slip: any, amountPaise: number, method: "cash" | "upi") =>
+    fast(async () => {
+      setActiveSlip(await refundBillPaymentAction(slip.id, { amountPaise, method, reason: "Advance was more than the bill" }));
+      notify("ok", `${inr(amountPaise / 100)} given back.`);
+      router.refresh();
+    });
 
   const handleSaveStation = (e: React.FormEvent) => {
     e.preventDefault();
@@ -748,8 +754,13 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         activeNav={activeNav}
         onNavSelect={setActiveNav}
         centerName={center.name}
-        activeSessionsCount={kpis.activeSessionsCount}
-        unpaidSlipsCount={kpis.unpaidSlipsCount}
+        lights={stations.map((st: any) => {
+          const card = stationCard(st);
+          return { id: st.id, name: st.name, state: card.state, word: card.word };
+        })}
+        todayInr={Number(kpis.todayRevenueInr) || 0}
+        unpaidCount={unpaidSlips.length}
+        unpaidInr={unpaidSlips.reduce((sum: number, b: any) => sum + dueInr(b), 0)}
       />
 
       <div role="status" aria-live="polite">
@@ -854,7 +865,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     <li data-tone="free"><StateGlyph state="ready" /><b>{kpis.readyStations}</b> free</li>
                     <li data-tone="playing"><StateGlyph state="occupied" /><b>{kpis.occupiedStations}</b> playing</li>
                     {kpis.pausedStations > 0 && <li data-tone="paused"><StateGlyph state="paused" /><b>{kpis.pausedStations}</b> paused</li>}
-                    <li data-tone="money"><b>₹{Number(kpis.todayRevenueInr).toLocaleString("en-IN")}</b> today</li>
+                    <li data-tone="money"><b>{inr(Number(kpis.todayRevenueInr) || 0)}</b> today</li>
                   </ul>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -1232,8 +1243,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           {/* ========================================================= */}
           {activeNav === "Players & Passes" && (
             <PlayersPassesPanel
-              customers={data.customerProfiles || []}
-              passes={data.playerPasses || []}
+              customers={data.customers || []}
+              passes={data.passes || []}
               onNotify={notify}
             />
           )}
@@ -1442,148 +1453,19 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
       {/* MODAL: START SESSION */}
       {startStation && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs">
-            <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
-              <div>
-                <h2 className="text-base font-bold text-white">Start Session</h2>
-                <p className="text-[11px] text-orange-400">
-                  {startStation.name} ({startStation.stationType}) •{" "}
-                  {(() => {
-                    const table = (startStation as any).playerPriceTable as Record<string, { half: number; hour: number }> | null | undefined;
-                    const keys = Object.keys(table || {}).map(Number);
-                    const row = table && keys.length ? table[String(Number(startForm.playerCount))] ?? table[String(Math.max(...keys))] : null;
-                    return row
-                      ? `${startForm.playerCount} player${Number(startForm.playerCount) > 1 ? "s" : ""}: ₹${row.half / 100}/30m • ₹${row.hour / 100}/hr`
-                      : `₹${startStation.halfHourRateInr}/30m • ₹${startStation.hourlyRateInr}/hr`;
-                  })()}
-                </p>
-              </div>
-              <button type="button" onClick={() => setStartStation(null)} className="text-zinc-400 hover:text-white text-sm">✕</button>
-            </div>
-            <form onSubmit={handleStartSession} className="space-y-3">
-              <div>
-                <label className="text-zinc-300 font-medium block mb-1.5">How long?</label>
-                <div className="grid grid-cols-5 gap-2">
-                  {[0, 30, 60, 90, 120].map((m) => {
-                    const on = m === 0 ? startForm.sessionMode === "open" : startForm.sessionMode !== "open" && Number(startForm.durationMinutes) === m;
-                    return (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() =>
-                          setStartForm({ ...startForm, sessionMode: m === 0 ? "open" : "countdown", durationMinutes: m === 0 ? startForm.durationMinutes : m })
-                        }
-                        className={`rounded-lg border py-2.5 font-semibold transition-colors ${
-                          on ? "border-orange-500 bg-orange-500 text-[#141a00]" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-                        }`}
-                      >
-                        {m === 0 ? "Open" : m === 30 ? "30 min" : m === 60 ? "1 hr" : m === 90 ? "1.5 hr" : "2 hr"}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-1.5 text-[11px] text-zinc-500">
-                  {startForm.sessionMode === "open" ? "No time limit. You end it when the players finish." : "The timer counts down and tells you when time is up."}
-                </p>
-              </div>
-                <div>
-                  <label className="text-zinc-300 font-medium block mb-1.5">How many players?</label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[1, 2, 3, 4].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => setStartForm({ ...startForm, playerCount: n })}
-                        className={`rounded-lg border py-2.5 font-semibold transition-colors ${
-                          Number(startForm.playerCount) === n ? "border-orange-500 bg-orange-500 text-[#141a00]" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-                        }`}
-                      >
-                        {n}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              <div>
-                <label className="text-zinc-300 font-medium block mb-1" htmlFor="start-group">Group (optional)</label>
-                <input
-                  id="start-group"
-                  type="text"
-                  maxLength={60}
-                  value={startForm.groupName}
-                  onChange={(e) => setStartForm({ ...startForm, groupName: e.target.value })}
-                  placeholder="e.g. Rahul and friends"
-                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                />
-                {runningGroups.length > 0 && (
-                  <div className="lx-group-chips">
-                    {runningGroups.map((g) => (
-                      <button key={g} type="button" aria-pressed={startForm.groupName === g} onClick={() => setStartForm({ ...startForm, groupName: startForm.groupName === g ? "" : g })}>
-                        {g}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <p className="text-[11px] text-zinc-500 mt-1">Give stations the same group to bill them together.</p>
-              </div>
-              <details className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2">
-                <summary className="cursor-pointer text-zinc-400 font-medium">More options</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-zinc-300 font-medium block mb-1">Minutes</label>
-                    <input
-                      type="number"
-                      min={5}
-                      step={5}
-                      disabled={startForm.sessionMode === "open"}
-                      value={startForm.durationMinutes}
-                      onChange={(e) => setStartForm({ ...startForm, durationMinutes: Number(e.target.value) })}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white disabled:opacity-40"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-300 font-medium block mb-1">Players</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={10}
-                      value={startForm.playerCount}
-                      onChange={(e) => setStartForm({ ...startForm, playerCount: Number(e.target.value) })}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-300 font-medium block mb-1">Extra controllers</label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={6}
-                      value={startForm.extraControllers}
-                      onChange={(e) => setStartForm({ ...startForm, extraControllers: Number(e.target.value) })}
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-zinc-300 font-medium block mb-1">Phone (optional)</label>
-                    <input
-                      type="text"
-                      value={startForm.customerPhone}
-                      onChange={(e) => setStartForm({ ...startForm, customerPhone: e.target.value })}
-                      placeholder="98XXXXXXXX"
-                      className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                    />
-                  </div>
-                </div>
-              </details>
-              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
-                <button type="button" onClick={() => setStartStation(null)} className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300">Cancel</button>
-                <button type="submit" disabled={isPending} className="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-[#141a00] font-bold">
-                  ▶ Start Timer
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <StartSession
+          key={startStation.id}
+          station={startStation}
+          center={center}
+          members={data.customers || []}
+          groups={runningGroups}
+          initial={startDraft}
+          onClose={() => {
+            setStartStation(null);
+            setStartDraft(EMPTY_DRAFT);
+          }}
+          onStart={handleStartSession}
+        />
       )}
 
       {/* MODAL: CREATE / EDIT CUSTOM STATION */}
@@ -1777,6 +1659,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
             controllers={controllers}
             controllerInr={(controllers * ((center as any).extraControllerRatePaise ?? 5000) * hours) / 100}
             items={sess.billingSlip?.items ?? []}
+            advanceInr={(sess.billingSlip?.paidPaise ?? 0) / 100}
             products={products}
             freeStations={stations.filter((s: any) => s.status === "ready")}
             canExtend={limit !== null}
@@ -1806,6 +1689,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: PRINTABLE BILLING SLIP */}
       <BillingSlipModal
         slip={activeSlip}
+        onGiveBack={handleGiveBack}
         center={center}
         isPending={isPending}
         onClose={() => setActiveSlip(null)}

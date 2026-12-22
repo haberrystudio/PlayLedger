@@ -15,6 +15,9 @@ export async function startSession(
     sessionMode?: string;
     playerCount?: number;
     extraControllers?: number;
+    customerId?: string;
+    startedMinutesAgo?: number;
+    advancePayments?: { method: "cash" | "upi"; amountPaise: number }[];
   },
   operationId?: string,
 ) {

@@ -16,6 +16,7 @@ export function SessionPanel({
   controllers,
   controllerInr,
   items,
+  advanceInr = 0,
   products,
   freeStations,
   canExtend,
@@ -41,6 +42,7 @@ export function SessionPanel({
   controllers: number;
   controllerInr: number;
   items: { id: string; description: string; quantity: number; totalPaise: number }[];
+  advanceInr?: number;
   products: { id: string; name: string; pricePaise: number; stockQty?: number }[];
   freeStations: { id: string; name: string; hourlyRateInr: number }[];
   canExtend: boolean;
@@ -88,13 +90,14 @@ export function SessionPanel({
           </div>
         </div>
 
-        {(items.length > 0 || controllers > 0) && (
+        {(items.length > 0 || controllers > 0 || advanceInr > 0) && (
           <ul className="lx-run-lines">
             <li><span>Play time</span><span>{rupees(playInr)}</span></li>
             {controllers > 0 && <li><span>{controllers} extra controller{controllers > 1 ? "s" : ""}</span><span>{rupees(controllerInr)}</span></li>}
             {items.map((i) => (
               <li key={i.id}><span>{i.description}{i.quantity > 1 ? ` × ${i.quantity}` : ""}</span><span>{rupees(i.totalPaise / 100)}</span></li>
             ))}
+            {advanceInr > 0 && <li><span>Advance paid</span><span>−{rupees(advanceInr)}</span></li>}
           </ul>
         )}
 
@@ -136,7 +139,7 @@ export function SessionPanel({
         )}
 
         <button type="button" className="lx-run-end" disabled={isPending} onClick={onEnd}>
-          End &amp; collect {rupees(total)}
+          {advanceInr > total ? <>End &amp; give back {rupees(advanceInr - total)}</> : <>End &amp; collect {rupees(total - advanceInr)}</>}
         </button>
         <button type="button" className="lx-group-link" disabled={isPending} onClick={onGroup}>
           Paying with others? Make a group bill

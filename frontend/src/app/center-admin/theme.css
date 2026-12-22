@@ -32,23 +32,7 @@ body:has(.gl) {
 .gl .period-toggle-active { background: #eeeeee !important; color: #080808 !important; }
 
 /* ---------- Shell ---------- */
-.gl .lx .lx-rail::before { background: linear-gradient(180deg, #1a1a1a, #101010); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .gl .lx .dashboard-topbar { background: #161616; backdrop-filter: none; -webkit-backdrop-filter: none; }
-.gl .lx .lx-sheet { background: #171717; }
-.gl .lx .lx-item em { background: var(--gl-money); color: var(--gl-on-money); }
-@media (min-width: 1025px) {
-  .gl .lx .lx-rail .lx-mark { background: var(--gl-money); color: var(--gl-on-money); box-shadow: none; }
-  .gl .lx .lx-rail[data-pinned="true"] .lx-group h2 { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--lx-mute); }
-  .gl .lx .lx-rail[data-pinned="true"] .lx-item { color: #cfcfcf; }
-  .gl .lx .lx-rail[data-pinned="true"] .lx-item em { background: var(--gl-money); color: var(--gl-on-money); }
-  .gl .lx .lx-rail[data-pinned="true"] .lx-item[aria-current="page"] { background: #272727; color: #ffffff; box-shadow: none; }
-  .gl .lx .lx-rail[data-pinned="true"] .lx-item[aria-current="page"] svg { background: var(--gl-money); color: var(--gl-on-money); box-shadow: none; }
-}
-@media (max-width: 1024px) {
-  .gl .lx .lx-rail .lx-item { min-height: 52px; font-size: 12px; justify-content: center; }
-  .gl .lx .lx-rail .lx-item[aria-current="page"] { background: #272727; color: #ffffff; box-shadow: none; }
-  .gl .lx .lx-rail .lx-item[aria-current="page"] svg { color: var(--gl-money); }
-}
 
 /* Short messages float above everything, so they are seen on a phone too. */
 .gl .lx-toast { position: fixed; z-index: 120; left: 50%; bottom: 28px; translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: min(520px, calc(100vw - 24px)); padding: 14px 20px; border-radius: 18px; background: #eeeeee; color: #080808; font-size: 15px; font-weight: 700; box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.7); animation: gl-rise 260ms var(--lx-ease); }
@@ -283,7 +267,6 @@ body:has(.gl) {
 .gl .lx .mg-group { --game: #f5f5f5 !important; }
 .gl .lx .lx-games button { --game: #e5e5e5 !important; border-color: #2b2b2b; background: #161616; }
 .gl .lx .lx-games button[aria-pressed="true"] { background: #f5f5f5; border-color: #f5f5f5; color: #0a0a0a; }
-.gl .lx .lx-rail .lx-item[aria-current="page"] { color: #d2f55a !important; }
 .gl .lx .lx-state[data-state="paused"]::before { background: #7c7c7c; }
 .gl .pl-arena-cams button.is-active { background: #f5f5f5; border-color: #f5f5f5; color: #0a0a0a; }
 .gl .pl-arena-cams button:focus-visible, .gl .pl-arena-overdue button:focus-visible { outline-color: #c8f031; }

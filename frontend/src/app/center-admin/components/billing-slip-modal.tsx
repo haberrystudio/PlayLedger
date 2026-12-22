@@ -19,7 +19,7 @@ export function formatDuration(totalSeconds: number) {
 }
 
 /** "57 min" or "1 h 5 min": easier to read at the counter than 00:57:30. */
-function playedText(totalSeconds: number) {
+export function playedText(totalSeconds: number) {
   const mins = Math.max(0, Math.round(totalSeconds / 60));
   if (mins < 60) return `${mins} min`;
   const h = Math.floor(mins / 60);
@@ -68,7 +68,7 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }:
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md print:static print:bg-white print:p-0">
-      <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-[28px] border border-white/10 bg-[#0f0f13] p-6 text-sm shadow-[0_40px_100px_-30px_rgba(0,0,0,0.95)] print:max-h-none print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none print:[&_*]:!text-black">
+      <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-[28px] border border-white/10 bg-[#131313] p-6 text-sm shadow-[0_40px_100px_-30px_rgba(0,0,0,0.95)] print:max-h-none print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none print:[&_*]:!text-black">
         {/* Top: who and which bill */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -162,7 +162,7 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle }:
               type="button"
               disabled={isPending}
               onClick={() => onSettle(slip.id, payMethod)}
-              className="mt-3 min-h-14 w-full rounded-full bg-[#ff5a1f] text-base font-extrabold text-white shadow-[0_10px_24px_-12px_rgba(255,90,31,0.7)] transition hover:bg-[#ff6a35] active:scale-[0.98] disabled:opacity-60"
+              className="mt-3 min-h-14 w-full rounded-full bg-[#c8f031] text-base font-extrabold text-[#141a00] shadow-[0_10px_24px_-12px_rgba(255,90,31,0.7)] transition hover:bg-[#c8f031] active:scale-[0.98] disabled:opacity-60"
             >
               {isPending ? "Saving…" : `Collect ${inr(slip.totalInr)} · ${payMethod.toUpperCase()}`}
             </button>

@@ -188,11 +188,11 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
   const roleLabel = admin.role === "manager" ? "Branch Manager" : "Desk Staff";
 
   return (
-    <div className="min-h-screen bg-[#0e0d0c] text-zinc-100 flex flex-col">
+    <div className="min-h-screen bg-[#0c0c0c] text-zinc-100 flex flex-col">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#131211]/95 backdrop-blur-md px-5 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-[#141414]/95 backdrop-blur-md px-5 sm:px-8 py-3.5 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#ff5a1f] to-[#ff7a47] flex items-center justify-center font-black text-zinc-950 shadow-lg shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#c8f031] to-[#e3f98a] flex items-center justify-center font-black text-zinc-950 shadow-lg shrink-0">
             P
           </div>
           <div className="min-w-0">
@@ -251,26 +251,26 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
 
         {/* Staff KPIs */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#171717] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Available Stations</div>
             <div className="text-2xl font-extrabold text-emerald-400 mt-1 tabular-nums">
               {kpis.readyStations}{" "}
               <span className="text-xs font-semibold text-zinc-500">/ {kpis.totalStations}</span>
             </div>
           </div>
-          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#171717] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Active Timers</div>
             <div className="text-2xl font-extrabold text-orange-400 mt-1 tabular-nums">
               {kpis.occupiedStations}
             </div>
           </div>
-          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#171717] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Paused</div>
             <div className="text-2xl font-extrabold text-amber-400 mt-1 tabular-nums">
               {kpis.pausedStations}
             </div>
           </div>
-          <div className="rounded-2xl bg-[#161514] border border-zinc-800 p-4">
+          <div className="rounded-2xl bg-[#171717] border border-zinc-800 p-4">
             <div className="text-[11px] text-zinc-400 font-medium">Unpaid Slips</div>
             <div className="text-2xl font-extrabold text-white mt-1 tabular-nums">
               {kpis.unpaidSlipsCount}
@@ -286,7 +286,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
               onClick={() => setTab("desk")}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 tab === "desk"
-                  ? "bg-orange-500 text-white"
+                  ? "bg-orange-500 text-[#141a00]"
                   : "bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
               }`}
             >
@@ -297,7 +297,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
               onClick={() => setTab("slips")}
               className={`px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 tab === "slips"
-                  ? "bg-orange-500 text-white"
+                  ? "bg-orange-500 text-[#141a00]"
                   : "bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800"
               }`}
             >
@@ -329,7 +329,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
         {tab === "desk" && (
           <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredStations.length === 0 ? (
-              <div className="col-span-full rounded-2xl bg-[#161514] border border-zinc-800 p-8 text-center text-xs text-zinc-400">
+              <div className="col-span-full rounded-2xl bg-[#171717] border border-zinc-800 p-8 text-center text-xs text-zinc-400">
                 No stations match this filter in {center.name}.
               </div>
             ) : (
@@ -348,7 +348,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
                 return (
                   <div
                     key={st.id}
-                    className={`rounded-2xl bg-[#161514] border p-4 flex flex-col justify-between gap-3 ${
+                    className={`rounded-2xl bg-[#171717] border p-4 flex flex-col justify-between gap-3 ${
                       st.status === "occupied"
                         ? "border-orange-500/40"
                         : st.status === "paused"
@@ -406,7 +406,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
                         <button
                           type="button"
                           onClick={() => setStartStation(st)}
-                          className="w-full py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold text-xs cursor-pointer"
+                          className="w-full py-2 rounded-lg bg-[#c8f031] hover:bg-[#c8f031] text-zinc-950 font-bold text-xs cursor-pointer"
                         >
                           ▶ Start Session
                         </button>
@@ -452,7 +452,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
 
         {/* BILLING SLIPS */}
         {tab === "slips" && (
-          <section className="rounded-2xl bg-[#161514] border border-zinc-800 overflow-hidden">
+          <section className="rounded-2xl bg-[#171717] border border-zinc-800 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-zinc-900/70 text-[10px] uppercase tracking-wider text-zinc-400 border-b border-zinc-800">
@@ -516,7 +516,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
       {/* START SESSION MODAL */}
       {startStation && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm bg-[#161514] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
+          <div className="w-full max-w-sm bg-[#171717] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
             <h3 className="text-base font-bold text-white">Start Session — {startStation.name}</h3>
             <p className="text-[11px] text-zinc-400 mt-0.5 mb-3">
               {startStation.stationType} · ₹{startStation.halfHourRateInr}/30m · ₹{startStation.hourlyRateInr}/hr
@@ -554,7 +554,7 @@ export function StaffDashboardView({ data }: StaffDashboardProps) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-4 py-2 rounded-lg bg-[#ff5a1f] hover:bg-[#ff7440] text-zinc-950 font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-[#c8f031] hover:bg-[#c8f031] text-zinc-950 font-bold cursor-pointer"
                 >
                   Start Timer
                 </button>

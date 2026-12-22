@@ -255,7 +255,7 @@ export function FloorMap({
           )}
         </div>
         <div className="pills">
-          <span className="pill"><i style={{ background: "var(--yellow)" }} />{panel.run} running</span>
+          <span className="pill"><i style={{ background: "#fff" }} />{panel.run} running</span>
           <span className="pill"><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
           <span className="pill"><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
         </div>
@@ -348,7 +348,7 @@ export function FloorMap({
         </div>
         <div className="lf-foot">
           <div className="pl-legend">
-            <span><i style={{ background: "var(--yellow)" }} />Running</span>
+            <span><i style={{ background: "#fff" }} />Running</span>
             <span><i style={{ background: "var(--chalk)" }} />Free</span>
             <span><i style={{ background: "var(--red)" }} />To collect</span>
           </div>

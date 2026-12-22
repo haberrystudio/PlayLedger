@@ -5,7 +5,7 @@ import { withDemoSessions } from "./demo-data";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { CenterSidebar } from "./components/sidebar";
+import { CenterSidebar, navLabel } from "./components/sidebar";
 import { GroupPanel, type GroupRow } from "./components/group-panel";
 import { ExpensesPanel } from "./components/expenses-panel";
 import { SessionLog } from "./components/session-log";
@@ -563,7 +563,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     pay: unpaidSlips.length,
     feed: toast?.text,
     bills: kpis.unpaidSlipsCount,
-    onOpenBills: () => setActiveNav("Dues"),
+    onOpenBills: () => setActiveNav("Billing"),
   };
   const collectStation = (st: any) => {
     const slip = unpaidSlips.find((b: any) => b.stationName === st.name);
@@ -752,6 +752,15 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         unpaidSlipsCount={kpis.unpaidSlipsCount}
       />
 
+      <div role="status" aria-live="polite">
+        {toast && (
+          <div className="lx-toast" data-type={toast.type}>
+            <i aria-hidden="true">{toast.type === "ok" ? "✓" : "!"}</i>
+            {toast.text}
+          </div>
+        )}
+      </div>
+
       {/* RIGHT CONTENT */}
       <div className="dashboard-main">
         {/* STICKY TOPBAR */}
@@ -798,22 +807,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                 <span className="text-white font-semibold">{center.name}</span>
               )}
               <span className="text-zinc-600">&gt;</span>
-              <span className="text-zinc-300">{activeNav}</span>
+              <span className="text-zinc-300">{navLabel(activeNav)}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            {toast && (
-              <span
-                className={`text-[11px] px-2.5 py-1 rounded-md border font-medium ${
-                  toast.type === "ok"
-                    ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                    : "bg-red-500/10 text-red-400 border-red-500/30"
-                }`}
-              >
-                {toast.text}
-              </span>
-            )}
             {(isPending || inflight > 0) && (
               <>
                 <span className="text-[11px] text-orange-400 font-medium animate-pulse">Saving...</span>
@@ -919,7 +917,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     <strong>{kpis.unpaidSlipsCount} bill{kpis.unpaidSlipsCount > 1 ? "s" : ""} awaiting payment</strong>
                     <span>Stations are already released for the next players.</span>
                   </p>
-                  <button type="button" onClick={() => setActiveNav("Dues")}>
+                  <button type="button" onClick={() => setActiveNav("Billing")}>
                     Open bills
                   </button>
                 </div>
@@ -1061,7 +1059,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                       setEditingStation(null);
                       setIsStationModalOpen(true);
                     }}
-                    className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+                    className="px-5 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-[#141a00] text-xs font-bold"
                   >
                     + Add your first station
                   </button>
@@ -1206,10 +1204,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           {/* ========================================================= */}
           {/* 2. COUNTER POS (BILLS, SPLIT TENDER, SHOP SALES) */}
           {/* ========================================================= */}
-          {["Counter POS", "Counter Sales", "Dues"].includes(activeNav) && (
+          {activeNav === "Billing" && (
             <CounterPosPanel
-              key={activeNav}
-              startOn={activeNav === "Counter Sales" ? "shop" : activeNav === "Dues" ? "due" : undefined}
               bills={billingSlips}
               stations={stations}
               products={products}
@@ -1447,7 +1443,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: START SESSION */}
       {startStation && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs">
+          <div className="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-md p-6 shadow-2xl text-xs">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <div>
                 <h2 className="text-base font-bold text-white">Start Session</h2>
@@ -1479,7 +1475,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                           setStartForm({ ...startForm, sessionMode: m === 0 ? "open" : "countdown", durationMinutes: m === 0 ? startForm.durationMinutes : m })
                         }
                         className={`rounded-lg border py-2.5 font-semibold transition-colors ${
-                          on ? "border-orange-500 bg-orange-500 text-white" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
+                          on ? "border-orange-500 bg-orange-500 text-[#141a00]" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
                         }`}
                       >
                         {m === 0 ? "Open" : m === 30 ? "30 min" : m === 60 ? "1 hr" : m === 90 ? "1.5 hr" : "2 hr"}
@@ -1500,7 +1496,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                         type="button"
                         onClick={() => setStartForm({ ...startForm, playerCount: n })}
                         className={`rounded-lg border py-2.5 font-semibold transition-colors ${
-                          Number(startForm.playerCount) === n ? "border-orange-500 bg-orange-500 text-white" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
+                          Number(startForm.playerCount) === n ? "border-orange-500 bg-orange-500 text-[#141a00]" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
                         }`}
                       >
                         {n}
@@ -1581,7 +1577,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               </details>
               <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
                 <button type="button" onClick={() => setStartStation(null)} className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300">Cancel</button>
-                <button type="submit" disabled={isPending} className="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold">
+                <button type="submit" disabled={isPending} className="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-[#141a00] font-bold">
                   ▶ Start Timer
                 </button>
               </div>
@@ -1593,7 +1589,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: CREATE / EDIT CUSTOM STATION */}
       {isStationModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#141312] border border-zinc-800 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl text-xs">
+          <div className="bg-[#161616] border border-zinc-800 rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 shadow-2xl text-xs">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-zinc-800">
               <h2 className="text-base font-bold text-white">
                 {editingStation ? `Edit ${editingStation.name}` : "Add a station"}
@@ -1734,7 +1730,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-zinc-800">
                 <button type="button" onClick={() => setIsStationModalOpen(false)} className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300">Cancel</button>
-                <button type="submit" disabled={isPending} className="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-bold">
+                <button type="submit" disabled={isPending} className="px-4 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-[#141a00] font-bold">
                   {editingStation ? "Save Changes" : "Create Station"}
                 </button>
               </div>
@@ -1819,7 +1815,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       {/* MODAL: ADD BRANCH CENTER (OWNER SUITE UP TO 4 CENTERS) */}
       {isAddCenterOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#161514] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
+          <div className="w-full max-w-md bg-[#171717] border border-zinc-800 rounded-2xl p-5 text-white shadow-2xl">
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-base font-bold text-white">Add New Game Center</h3>
@@ -1893,7 +1889,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white font-semibold disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-[#141a00] font-semibold disabled:opacity-60"
                 >
                   {isPending ? "Creating…" : "Create & Switch"}
                 </button>

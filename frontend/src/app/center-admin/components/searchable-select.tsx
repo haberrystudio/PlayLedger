@@ -220,14 +220,14 @@ export function SearchableSelect({
 
   const triggerClass =
     variant === "phone-prefix"
-      ? `flex items-center justify-between gap-1 bg-zinc-800 hover:bg-[#1b110d] border-r border-zinc-800 pl-3 pr-2 py-2 text-xs outline-none shrink-0 cursor-pointer transition ${
-          open ? "bg-[#1b110d] text-[#3d730a]" : ""
+      ? `flex items-center justify-between gap-1 bg-zinc-800 hover:bg-[#161616] border-r border-zinc-800 pl-3 pr-2 py-2 text-xs outline-none shrink-0 cursor-pointer transition ${
+          open ? "bg-[#161616] text-[#d2f55a]" : ""
         }`
       : `w-full flex items-center justify-between gap-1.5 rounded-full border bg-zinc-900 px-3 py-2 text-xs sm:text-sm outline-none transition ${
           disabled
             ? "border-zinc-800 bg-zinc-800 text-zinc-400 cursor-not-allowed"
             : open
-            ? "border-[#ff5a1f] ring-2 ring-[#ff5a1f]/35 cursor-pointer"
+            ? "border-[#c8f031] ring-2 ring-[#c8f031]/35 cursor-pointer"
             : "border-zinc-800 hover:border-zinc-700 cursor-pointer"
         }`;
 
@@ -245,7 +245,7 @@ export function SearchableSelect({
               transform: coords.openUpward ? "translateY(-100%)" : undefined,
               zIndex: 9999,
             }}
-            className="rounded-2xl border border-zinc-800/90 bg-zinc-900/95 backdrop-blur-md shadow-[0_20px_50px_-12px_rgba(20,45,10,0.22)] ring-1 ring-black/5 overflow-hidden animate-in fade-in duration-100"
+            className="rounded-2xl border border-zinc-800/90 bg-zinc-900/95 backdrop-blur-md shadow-[0_20px_50px_-12px_rgba(19,19,19,0.22)] ring-1 ring-black/5 overflow-hidden animate-in fade-in duration-100"
           >
             {/* Search Box */}
             <div className="p-2 border-b border-zinc-800 bg-zinc-800/70">
@@ -270,7 +270,7 @@ export function SearchableSelect({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-8 pr-7 py-1.5 text-xs text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/25 transition"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 pl-8 pr-7 py-1.5 text-xs text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/25 transition"
                 />
                 {query ? (
                   <button
@@ -323,7 +323,7 @@ export function SearchableSelect({
                       onClick={() => handleSelect(opt.value)}
                       className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
                         isSelected
-                          ? "bg-[#1b110d] text-[#3b6e0a] font-semibold"
+                          ? "bg-[#161616] text-[#d2f55a] font-semibold"
                           : isHighlighted
                           ? "bg-zinc-800 text-zinc-50"
                           : "text-zinc-200 hover:bg-zinc-800"
@@ -343,7 +343,7 @@ export function SearchableSelect({
                           <span
                             className={`font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular-nums ${
                               isSelected
-                                ? "bg-[#dff6bc] text-[#366408]"
+                                ? "bg-[#272727] text-[#d2f55a]"
                                 : "bg-zinc-800 text-zinc-500"
                             }`}
                           >
@@ -352,7 +352,7 @@ export function SearchableSelect({
                         )}
                         {isSelected && (
                           <svg
-                            className="w-3.5 h-3.5 text-[#64ad1d]"
+                            className="w-3.5 h-3.5 text-[#d2f55a]"
                             fill="none"
                             stroke="currentColor"
                             viewBox="0 0 24 24"
@@ -396,7 +396,7 @@ export function SearchableSelect({
         {triggerContent}
         <svg
           className={`w-3.5 h-3.5 shrink-0 text-zinc-400 transition-transform duration-150 ${
-            open ? "rotate-180 text-[#ff7a47]" : ""
+            open ? "rotate-180 text-[#e3f98a]" : ""
           }`}
           fill="none"
           stroke="currentColor"

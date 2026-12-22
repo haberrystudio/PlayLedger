@@ -120,7 +120,7 @@ export function CenterRegisterForm() {
   );
 
   const inputCls =
-    "w-full rounded-full border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition";
+    "w-full rounded-full border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition";
 
   const handleCountryChange = (nextCountry: string) => {
     const matchingCode = PHONE_COUNTRY_CODES.find((c) => c.country === nextCountry)?.code;
@@ -257,7 +257,7 @@ export function CenterRegisterForm() {
   if (step === "otp") {
     return (
       <form onSubmit={handleVerifyOtp} className="space-y-3 w-full">
-        <div className="rounded-2xl bg-[#1b110d] border border-[#141416] px-4 py-2.5 text-center">
+        <div className="rounded-2xl bg-[#161616] border border-[#171717] px-4 py-2.5 text-center">
           <p className="text-xs font-semibold text-zinc-100">
             Check your inbox for a 6-digit OTP
           </p>
@@ -278,11 +278,11 @@ export function CenterRegisterForm() {
           onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
           placeholder="Enter 6-digit OTP"
           aria-label="6-digit verification code"
-          className="w-full rounded-full border border-zinc-800 bg-zinc-900 px-5 py-2.5 text-center font-mono text-lg font-bold tracking-[0.45em] text-zinc-50 placeholder:text-zinc-400 placeholder:text-xs placeholder:font-sans placeholder:tracking-normal outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
+          className="w-full rounded-full border border-zinc-800 bg-zinc-900 px-5 py-2.5 text-center font-mono text-lg font-bold tracking-[0.45em] text-zinc-50 placeholder:text-zinc-400 placeholder:text-xs placeholder:font-sans placeholder:tracking-normal outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition"
         />
 
         {info && !error && (
-          <p className="text-[11px] text-[#ff9a73] text-center font-medium">
+          <p className="text-[11px] text-[#e3f98a] text-center font-medium">
             {info}
           </p>
         )}
@@ -299,7 +299,7 @@ export function CenterRegisterForm() {
         <button
           type="submit"
           disabled={isBusy}
-          className="w-full rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
+          className="w-full rounded-full bg-[#c8f031] hover:bg-[#c8f031] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
         >
           {isVerifying ? "Verifying OTP…" : "Verify & Create account"}
         </button>
@@ -322,7 +322,7 @@ export function CenterRegisterForm() {
             type="button"
             disabled={resendCooldown > 0 || isBusy}
             onClick={handleResendOtp}
-            className="text-[#ff7a47] hover:text-[#ff9a73] font-semibold disabled:text-zinc-400 disabled:cursor-not-allowed cursor-pointer"
+            className="text-[#e3f98a] hover:text-[#e3f98a] font-semibold disabled:text-zinc-400 disabled:cursor-not-allowed cursor-pointer"
           >
             {isResending
               ? "Resending OTP…"
@@ -384,20 +384,20 @@ export function CenterRegisterForm() {
               emailStatus === "registered"
                 ? "border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
                 : emailStatus === "available"
-                ? "border-[#ff5a1f] focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30"
-                : "border-zinc-800 focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30"
+                ? "border-[#c8f031] focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30"
+                : "border-zinc-800 focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30"
             }`}
           />
           {emailStatus === "checking" && (
             <span
               title="Checking email availability…"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-zinc-700 border-t-[#ff5a1f] animate-spin"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-zinc-700 border-t-[#c8f031] animate-spin"
             />
           )}
           {emailStatus === "available" && (
             <span
               title="Email available"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64ad1d]"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#d2f55a]"
             >
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M5 13l4 4L19 7" />
@@ -416,7 +416,7 @@ export function CenterRegisterForm() {
           )}
         </div>
 
-        <div className="flex items-center w-full rounded-full border border-zinc-800 bg-zinc-900 overflow-hidden focus-within:border-[#ff5a1f] focus-within:ring-2 focus-within:ring-[#ff5a1f]/30 transition">
+        <div className="flex items-center w-full rounded-full border border-zinc-800 bg-zinc-900 overflow-hidden focus-within:border-[#c8f031] focus-within:ring-2 focus-within:ring-[#c8f031]/30 transition">
           <SearchableSelect
             id="countryCode"
             ariaLabel="Phone country code"
@@ -502,7 +502,7 @@ export function CenterRegisterForm() {
             onChange={(e) => setForm({ ...form, password: e.target.value })}
             placeholder="Password (8+ chars)"
             aria-label="Password"
-            className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-3.5 pr-9 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
+            className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-3.5 pr-9 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition"
           />
           <button
             type="button"
@@ -536,7 +536,7 @@ export function CenterRegisterForm() {
             onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })}
             placeholder="Confirm password"
             aria-label="Confirm password"
-            className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-3.5 pr-9 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
+            className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-3.5 pr-9 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition"
           />
           <button
             type="button"
@@ -566,7 +566,7 @@ export function CenterRegisterForm() {
           <span>This email is already registered.</span>
           <Link
             href="/center-admin/login"
-            className="text-[#ff9a73] hover:text-[#396b0b] font-bold underline"
+            className="text-[#e3f98a] hover:text-[#d2f55a] font-bold underline"
           >
             Log in →
           </Link>
@@ -585,7 +585,7 @@ export function CenterRegisterForm() {
       <button
         type="submit"
         disabled={isBusy}
-        className="w-full rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
+        className="w-full rounded-full bg-[#c8f031] hover:bg-[#c8f031] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
       >
         {isRequesting ? "Sending OTP…" : "Send OTP & Continue"}
       </button>

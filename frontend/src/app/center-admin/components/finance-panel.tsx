@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { getReportsSummaryAction } from "../actions";
+import { BarChart } from "./bar-chart";
+import { CountUp } from "./count-up";
 import { Card, Empty, PageHead } from "./manage-ui";
 
 const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
@@ -24,10 +26,10 @@ function rangeFor(period: PeriodId) {
 }
 
 const METHODS: Array<{ key: "cash" | "upi" | "card" | "pass_credit"; label: string; color: string }> = [
-  { key: "cash", label: "Cash", color: "#ff7a1a" },
-  { key: "upi", label: "UPI", color: "#2dd4bf" },
-  { key: "card", label: "Card", color: "#60a5fa" },
-  { key: "pass_credit", label: "Pass credit", color: "#a3a4ff" },
+  { key: "cash", label: "Cash", color: "#8aa81e" },
+  { key: "upi", label: "UPI", color: "#3f8fd9" },
+  { key: "card", label: "Card", color: "#d65a4a" },
+  { key: "pass_credit", label: "Pass credit", color: "#8a7ae0" },
 ];
 
 function dayLabel(date: string) {
@@ -52,19 +54,17 @@ export function FinanceView({
   const prev = report?.previousNetCollectionsPaise ?? 0;
   const delta = prev > 0 ? Math.round(((net - prev) / prev) * 100) : null;
   const daily: Array<{ date: string; collectedPaise: number; salesPaise: number }> = report?.daily ?? [];
-  const maxDay = Math.max(1, ...daily.map((d) => Math.max(0, d.collectedPaise)));
   const methodTotal = METHODS.reduce((s, m) => s + (report?.methodBreakdown?.[m.key] ?? 0), 0);
   const games: Array<{ stationType: string; salesPaise: number; bills: number }> = report?.byGame ?? [];
   const maxGame = Math.max(1, ...games.map((g) => g.salesPaise));
   const hours: Array<{ hour: number; sessions: number }> = report?.peakHours ?? [];
   const hourMap = new Map(hours.map((h) => [h.hour, h.sessions]));
-  const maxHour = Math.max(1, ...hours.map((h) => h.sessions));
   const peak = hours.length ? hours.reduce((a, b) => (b.sessions > a.sessions ? b : a)) : null;
   const periodName = PERIODS.find((p) => p.id === period)?.label.toLowerCase() ?? "";
 
   return (
     <div className="fin" aria-busy={loading}>
-      <PageHead title="Money" hint="What came in, from where, and when. Sales count on the day played; money counts on the day paid.">
+      <PageHead title="Money" hint="What came in, from where, and when.">
         <div className="fin-periods" role="tablist" aria-label="Time period">
           {PERIODS.map((p) => (
             <button key={p.id} type="button" role="tab" aria-selected={period === p.id} className={period === p.id ? "is-on" : ""} onClick={() => onPeriod(p.id)}>
@@ -82,9 +82,9 @@ export function FinanceView({
           <section className="mg-card mg-12 fin-hero">
             <div className="fin-hero-main">
               <span className="fin-kicker">Money received {periodName === "today" ? "today" : `in ${periodName}`}</span>
-              <b className="fin-big">{rs(net)}</b>
+              <b className="fin-big"><CountUp value={net} format={rs} /></b>
               <span className={`fin-delta ${delta === null ? "" : delta >= 0 ? "is-up" : "is-down"}`}>
-                {delta === null ? "No earlier days to compare" : `${delta >= 0 ? "Up" : "Down"} ${Math.abs(delta)}% from the days before`}
+                {delta === null ? "No earlier days to compare" : `${delta >= 0 ? "▲ Up" : "▼ Down"} ${Math.abs(delta)}% from the days before`}
               </span>
             </div>
             <dl className="fin-minis">
@@ -109,30 +109,23 @@ export function FinanceView({
                 <dd>{rs(report.expensesPaise ?? 0)}</dd>
               </div>
               <div data-tone={net - (report.expensesPaise ?? 0) < 0 ? "bad" : "good"}>
-                <dt>Profit (received minus expenses)</dt>
+                <dt title="Money received minus expenses">Profit</dt>
                 <dd>{rs(net - (report.expensesPaise ?? 0))}</dd>
               </div>
             </dl>
           </section>
 
-          <Card title="Money by day" hint={`Highest day: ${rs(maxDay === 1 ? 0 : maxDay)}`} className="mg-8">
+          <Card title="Money by day" hint="Counted on the day it was paid." className="mg-8">
             {daily.length === 0 ? (
               <Empty>No days to show.</Empty>
             ) : (
-              <>
-                <div className="fin-bars" role="img" aria-label="Money received each day">
-                  {daily.map((d) => (
-                    <div key={d.date} className="fin-bar" title={`${dayLabel(d.date)}: ${rs(d.collectedPaise)}`}>
-                      <i style={{ height: `${Math.max(2, (Math.max(0, d.collectedPaise) / maxDay) * 100)}%` }} data-zero={d.collectedPaise <= 0} />
-                    </div>
-                  ))}
-                </div>
-                <div className="fin-axis">
-                  <span>{dayLabel(daily[0].date)}</span>
-                  {daily.length > 2 && <span>{dayLabel(daily[Math.floor(daily.length / 2)].date)}</span>}
-                  <span>{dayLabel(daily[daily.length - 1].date)}</span>
-                </div>
-              </>
+              <BarChart
+                title="Money received"
+                unit="Day"
+                color="#c8f031"
+                format={rs}
+                bars={daily.map((d) => ({ key: d.date, label: dayLabel(d.date), value: d.collectedPaise }))}
+              />
             )}
           </Card>
 
@@ -192,21 +185,14 @@ export function FinanceView({
             {hours.length === 0 ? (
               <Empty>No bills in this time.</Empty>
             ) : (
-              <>
-                <div className="fin-bars is-hours" role="img" aria-label="Bills by hour">
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <div key={h} className="fin-bar" title={`${h % 12 || 12}${h < 12 ? " am" : " pm"}: ${hourMap.get(h) ?? 0} bills`}>
-                      <i style={{ height: `${Math.max(2, ((hourMap.get(h) ?? 0) / maxHour) * 100)}%` }} data-zero={!hourMap.get(h)} />
-                    </div>
-                  ))}
-                </div>
-                <div className="fin-axis">
-                  <span>12 am</span>
-                  <span>6 am</span>
-                  <span>12 pm</span>
-                  <span>6 pm</span>
-                </div>
-              </>
+              <BarChart
+                title="Bills"
+                unit="Hour"
+                color="#e5e5e5"
+                format={(n) => `${n} bill${n === 1 ? "" : "s"}`}
+                axis={["12 am", "6 am", "12 pm", "6 pm", "11 pm"]}
+                bars={Array.from({ length: 24 }, (_, h) => ({ key: String(h), label: `${h % 12 || 12} ${h < 12 ? "am" : "pm"}`, value: hourMap.get(h) ?? 0 }))}
+              />
             )}
           </Card>
 

@@ -108,7 +108,7 @@ export function FloorPhone({
             </div>
           </div>
           <div className="ph-pills">
-            <span><i style={{ background: "var(--yellow)" }} />{panel.run} playing</span>
+            <span><i style={{ background: "#fff" }} />{panel.run} playing</span>
             <span><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
             <span><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
           </div>

@@ -14,10 +14,10 @@ import { BoardPieces, ExactModel, hasExactModel } from "./arena-models";
 import { CANVAS_H, CANVAS_W, KIND_LABEL, UNIT, WORLD_D, WORLD_W, layoutStations, toWorldX, toWorldZ, type Kind, type Placed, type Zone } from "./floor-layout";
 
 const COLORS = {
-  ready: "#58d39b",
-  occupied: "#d9d6cd",
-  soon: "#ff5a1f",
-  paused: "#e5b449",
+  ready: "#c8f031",
+  occupied: "#f5f5f5",
+  soon: "#ff6a5c",
+  paused: "#a3a3a3",
   maintenance: "#5f5d58",
 };
 
@@ -894,7 +894,7 @@ function ShapeHandles({
           onPointerUp={up}
         >
           <sphereGeometry args={[0.55, 20, 14]} />
-          <meshBasicMaterial color={picked === i ? "#ffffff" : "#ff5a1f"} depthTest={false} toneMapped={false} />
+          <meshBasicMaterial color={picked === i ? "#ffffff" : "#c8f031"} depthTest={false} toneMapped={false} />
         </mesh>
       ))}
     </group>
@@ -938,7 +938,7 @@ function ArenaShell({
       </mesh>
       <mesh position={[(minX + maxX) / 2, 5.25, backZ + 0.16]}>
         <boxGeometry args={[width, 0.08, 0.04]} />
-        <meshStandardMaterial color="#ff5a1f" emissive="#ff5a1f" emissiveIntensity={1.4} toneMapped={false} />
+        <meshStandardMaterial color="#c8f031" emissive="#c8f031" emissiveIntensity={1.4} toneMapped={false} />
       </mesh>
       {/* left wall */}
       <mesh position={[leftX, 2.6, (minZ + maxZ) / 2]} receiveShadow>

@@ -12,8 +12,6 @@ interface CenterSidebarProps {
 
 const ICONS: Record<string, string> = {
   floor: "M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z",
-  sales: "M3 4h2l2.2 11h10.6L20 7H6M9 20h.01M17 20h.01",
-  dues: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7.5V12l3 2",
   money: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   bills: "M6 3h12v18l-3-2-3 2-3-2-3 2V3ZM9 8h6M9 12h6",
   log: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
@@ -32,15 +30,13 @@ const GROUPS: { title: string; items: (Item & { phone?: boolean })[] }[] = [
     title: "Floor",
     items: [
       { id: "Live Floor", label: "Floor", icon: "floor", phone: true },
-      { id: "Counter Sales", label: "Counter sales", icon: "sales", phone: true },
-      { id: "Dues", label: "Dues", icon: "dues", phone: true },
+      { id: "Billing", label: "Billing", icon: "bills", phone: true },
     ],
   },
   {
     title: "Money",
     items: [
       { id: "Finance", label: "Dashboard", icon: "money", phone: true },
-      { id: "Counter POS", label: "Bills", icon: "bills" },
       { id: "Expenses", label: "Expenses", icon: "expenses" },
       { id: "Session Log", label: "Session log", icon: "log" },
       { id: "Inventory", label: "Products", icon: "products" },
@@ -57,6 +53,13 @@ const MORE: [string, string][] = [
   ["Reports & More", "Reports"],
 ];
 
+const SETTINGS: Item = { id: "Center Settings", label: "Settings", icon: "settings" };
+
+/** The name a person sees for a screen, so the top bar and the menu always agree. */
+export function navLabel(id: string) {
+  return [...GROUPS.flatMap((g) => g.items), SETTINGS].find((m) => m.id === id)?.label ?? MORE.find(([more]) => more === id)?.[1] ?? id;
+}
+
 function Icon({ name }: { name: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -69,7 +72,7 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessio
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const inMore = MORE.some(([id]) => id === activeNav);
-  const badges: Record<string, number> = { "Live Floor": activeSessionsCount, Dues: unpaidSlipsCount };
+  const badges: Record<string, number> = { "Live Floor": activeSessionsCount, Billing: unpaidSlipsCount };
   const go = (id: string) => {
     setOpen(false);
     onNavSelect(id);
@@ -81,7 +84,6 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessio
       {badges[m.id] > 0 && <em>{badges[m.id]}</em>}
     </button>
   );
-  const settings = { id: "Center Settings", label: "Settings", icon: "settings" };
 
   return (
     <aside className="lx-rail" data-pinned="true" aria-label={`${centerName} menu`}>
@@ -107,7 +109,7 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessio
                 <span>{label}</span>
               </button>
             ))}
-          {item(settings, "is-wide")}
+          {item(SETTINGS, "is-wide")}
         </div>
         <button type="button" onClick={() => setOpen((v) => !v)} className="lx-item lx-phone-more" aria-expanded={open}>
           <Icon name="more" />
@@ -121,7 +123,7 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, activeSessio
             {[
               ...GROUPS.flatMap((g) => g.items.filter((m) => !m.phone).map((m) => [m.id, m.label] as [string, string])),
               ...MORE,
-              [settings.id, settings.label] as [string, string],
+              [SETTINGS.id, SETTINGS.label] as [string, string],
             ].map(([id, label]) => (
               <button key={id} type="button" onClick={() => go(id)} aria-current={activeNav === id ? "page" : undefined}>
                 {label}

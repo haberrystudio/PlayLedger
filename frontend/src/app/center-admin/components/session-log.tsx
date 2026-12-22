@@ -23,11 +23,11 @@ export function SessionLog({ sessions }: { sessions: any[] }) {
               <tbody>
                 {sessions.map((s) => (
                   <tr key={s.id}>
-                    <td>{s.station?.name ?? "-"}</td>
+                    <td><b>{s.station?.name ?? "-"}</b></td>
                     <td>{time(s.startedAt)}</td>
                     <td>{s.endedAt ? time(s.endedAt) : "-"}</td>
                     <td>{s.playerCount ?? 1}</td>
-                    <td>{WORDS[s.status] ?? s.status}</td>
+                    <td><span className="lx-state" data-state={s.status}>{WORDS[s.status] ?? s.status}</span></td>
                     <td>{s.billingSlip ? `₹${Math.round(s.billingSlip.totalPaise / 100).toLocaleString("en-IN")}` : "-"}</td>
                   </tr>
                 ))}

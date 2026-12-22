@@ -45,14 +45,14 @@ export function PurchaseSuccessView({
   const progressPercent = Math.round(((4 - secondsLeft) / 4) * 100);
 
   return (
-    <main className="h-dvh w-full bg-[#141416] p-3 sm:p-6 flex items-center justify-center overflow-hidden">
+    <main className="h-dvh w-full bg-[#171717] p-3 sm:p-6 flex items-center justify-center overflow-hidden">
       <section
         aria-labelledby="purchase-success-heading"
-        className="w-full max-w-lg bg-zinc-900 rounded-[26px] sm:rounded-[30px] shadow-[0_22px_60px_rgba(20,50,20,0.14)] px-6 py-7 sm:px-9 sm:py-8 flex flex-col items-center text-center text-zinc-50 overflow-hidden"
+        className="w-full max-w-lg bg-zinc-900 rounded-[26px] sm:rounded-[30px] shadow-[0_22px_60px_rgba(22,22,22,0.14)] px-6 py-7 sm:px-9 sm:py-8 flex flex-col items-center text-center text-zinc-50 overflow-hidden"
       >
         {/* Brand */}
         <div className="flex items-center gap-2 mb-5">
-          <span className="w-6 h-6 rounded-lg bg-[#ff5a1f] flex items-center justify-center text-zinc-950 font-black text-xs shadow-sm">
+          <span className="w-6 h-6 rounded-lg bg-[#c8f031] flex items-center justify-center text-zinc-950 font-black text-xs shadow-sm">
             P
           </span>
           <span className="font-bold text-base tracking-tight text-zinc-50">
@@ -61,9 +61,9 @@ export function PurchaseSuccessView({
         </div>
 
         {/* Animated Success Ring */}
-        <div className="w-16 h-16 rounded-full bg-[#1b110d] border-2 border-[#ff5a1f] flex items-center justify-center mb-4 shadow-sm">
+        <div className="w-16 h-16 rounded-full bg-[#161616] border-2 border-[#c8f031] flex items-center justify-center mb-4 shadow-sm">
           <svg
-            className="w-8 h-8 text-[#ff9a73]"
+            className="w-8 h-8 text-[#e3f98a]"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -77,7 +77,7 @@ export function PurchaseSuccessView({
           </svg>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1b110d] border border-[#141416] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#43780b]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#161616] border border-[#171717] px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[#d2f55a]">
           Membership Activated
         </span>
 
@@ -104,7 +104,7 @@ export function PurchaseSuccessView({
           </div>
           <div className="flex items-center justify-between gap-2">
             <span className="text-zinc-500">Amount Paid (incl. 18% GST)</span>
-            <span className="font-bold text-[#3f750b] tabular-nums">
+            <span className="font-bold text-[#d2f55a] tabular-nums">
               ₹{totalAmountDisplay}
             </span>
           </div>
@@ -126,13 +126,13 @@ export function PurchaseSuccessView({
         <div className="w-full mt-5 space-y-2">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
             <span>Redirecting to your dashboard…</span>
-            <span className="font-bold text-[#ff9a73] tabular-nums">
+            <span className="font-bold text-[#e3f98a] tabular-nums">
               {secondsLeft}s
             </span>
           </div>
           <div className="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
             <div
-              className="h-full rounded-full bg-[#84d42b] transition-all duration-700 ease-out"
+              className="h-full rounded-full bg-[#d2f55a] transition-all duration-700 ease-out"
               style={{ width: `${Math.max(15, progressPercent)}%` }}
             />
           </div>
@@ -140,7 +140,7 @@ export function PurchaseSuccessView({
 
         <Link
           href={targetHref}
-          className="mt-5 w-full rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm"
+          className="mt-5 w-full rounded-full bg-[#c8f031] hover:bg-[#c8f031] active:scale-[0.99] text-zinc-950 font-semibold py-2.5 text-sm transition shadow-sm"
         >
           {targetHref === "/center-admin/owner"
             ? "Go to Arena Owner Hub now →"

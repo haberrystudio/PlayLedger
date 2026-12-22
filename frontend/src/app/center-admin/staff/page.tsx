@@ -23,15 +23,15 @@ export default async function CenterAdminStaffPage() {
   const data = res?.ok ? await res.json() : null;
   if (!data) {
     return (
-      <div className="min-h-screen bg-[#0e0d0c] text-white flex items-center justify-center p-6">
-        <div className="bg-[#161514] border border-zinc-800 rounded-2xl p-8 max-w-md text-center">
+      <div className="min-h-screen bg-[#0c0c0c] text-white flex items-center justify-center p-6">
+        <div className="bg-[#171717] border border-zinc-800 rounded-2xl p-8 max-w-md text-center">
           <h2 className="text-lg font-bold text-white mb-2">Staff Desk Unavailable</h2>
           <p className="text-xs text-zinc-400 mb-6">
             Unable to load branch desk data. Please check the backend API and retry.
           </p>
           <a
             href="/center-admin/staff"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold transition"
+            className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-[#141a00] text-xs font-semibold transition"
           >
             Retry
           </a>

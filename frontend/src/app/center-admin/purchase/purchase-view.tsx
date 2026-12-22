@@ -203,7 +203,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
           maxCenters: String(activePlan.maxVenues),
         },
         theme: {
-          color: "#84d42b",
+          color: "#d2f55a",
         },
         modal: {
           ondismiss: () => {
@@ -326,12 +326,12 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
   )}`;
 
   return (
-    <main className="h-dvh w-full bg-[#141416] p-2.5 sm:p-4 lg:p-5 flex items-center justify-center overflow-hidden">
-      <div className="w-full max-w-6xl h-full max-h-[700px] bg-zinc-900 rounded-[22px] sm:rounded-[28px] shadow-[0_22px_60px_rgba(20,50,20,0.14)] px-4 py-3.5 sm:px-7 sm:py-5 flex flex-col justify-between text-zinc-50 overflow-hidden">
+    <main className="h-dvh w-full bg-[#171717] p-2.5 sm:p-4 lg:p-5 flex items-center justify-center overflow-hidden">
+      <div className="w-full max-w-6xl h-full max-h-[700px] bg-zinc-900 rounded-[22px] sm:rounded-[28px] shadow-[0_22px_60px_rgba(22,22,22,0.14)] px-4 py-3.5 sm:px-7 sm:py-5 flex flex-col justify-between text-zinc-50 overflow-hidden">
         {/* Top Bar */}
         <header className="flex items-center justify-between gap-3 border-b border-zinc-800 pb-2.5 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-7 h-7 rounded-lg bg-[#ff5a1f] flex items-center justify-center text-zinc-950 font-black text-sm shadow-sm shrink-0">
+            <span className="w-7 h-7 rounded-lg bg-[#c8f031] flex items-center justify-center text-zinc-950 font-black text-sm shadow-sm shrink-0">
               P
             </span>
             <div className="min-w-0">
@@ -395,7 +395,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
                     aria-pressed={isSelected}
                     className={`text-left rounded-2xl border p-3 sm:p-3.5 transition cursor-pointer flex flex-col justify-between gap-2 ${
                       isSelected
-                        ? "border-[#ff5a1f] bg-zinc-900 ring-2 ring-[#ff5a1f]/40 shadow-sm"
+                        ? "border-[#c8f031] bg-zinc-900 ring-2 ring-[#c8f031]/40 shadow-sm"
                         : "border-zinc-800 bg-zinc-900/70 hover:bg-zinc-900 hover:border-zinc-700"
                     }`}
                   >
@@ -407,7 +407,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
                         <span
                           className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             plan.maxVenues > 1
-                              ? "bg-[#1b110d] border border-[#b9e878] text-[#3d730a]"
+                              ? "bg-[#161616] border border-[#3c3c3c] text-[#d2f55a]"
                               : "bg-zinc-800 text-zinc-300"
                           }`}
                         >
@@ -429,7 +429,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
                     <ul className="space-y-1 text-[11px] text-zinc-200 pt-1 border-t border-zinc-800">
                       {plan.features.map((feat) => (
                         <li key={feat} className="flex items-center gap-1.5">
-                          <span className="text-[#569e13] font-bold shrink-0">✓</span>
+                          <span className="text-[#d2f55a] font-bold shrink-0">✓</span>
                           <span className="truncate">{feat}</span>
                         </li>
                       ))}
@@ -453,7 +453,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
               </div>
               <div className="font-bold text-zinc-50 text-xs sm:text-sm">
                 Total:{" "}
-                <span className="text-[#3f750b] tabular-nums">
+                <span className="text-[#d2f55a] tabular-nums">
                   ₹{activePlan.totalAmountDisplay}
                 </span>
               </div>
@@ -462,7 +462,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
             {/* Feedback + Checkout Buttons */}
             <div className="space-y-1.5">
               {statusMessage && !paymentFailure && (
-                <p className="text-xs text-[#ff9a73] text-center font-medium bg-[#1b110d] border border-[#141416] rounded-full py-1 px-3">
+                <p className="text-xs text-[#e3f98a] text-center font-medium bg-[#161616] border border-[#171717] rounded-full py-1 px-3">
                   {statusMessage}
                 </p>
               )}
@@ -519,7 +519,7 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
                   type="button"
                   disabled={isPaying}
                   onClick={handleRazorpayPurchase}
-                  className="sm:col-span-7 rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-bold py-2.5 text-xs sm:text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
+                  className="sm:col-span-7 rounded-full bg-[#c8f031] hover:bg-[#c8f031] active:scale-[0.99] text-zinc-950 font-bold py-2.5 text-xs sm:text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
                 >
                   {isPaying
                     ? "Opening Razorpay…"
@@ -546,11 +546,11 @@ export function PurchaseOnboardingView({ data }: { data: PurchaseStatusData }) {
           {/* RIGHT: Contact Customer Care Executive Panel */}
           <aside
             aria-labelledby="customer-care-heading"
-            className="lg:col-span-4 rounded-2xl bg-[#171615] text-white p-4 sm:p-5 flex flex-col justify-between gap-3"
+            className="lg:col-span-4 rounded-2xl bg-[#171717] text-white p-4 sm:p-5 flex flex-col justify-between gap-3"
           >
             <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ff5a1f]/15 border border-[#ff5a1f]/30 px-2.5 py-0.5 text-[10px] font-semibold text-[#b8f066]">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#ff5a1f]" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#c8f031]/15 border border-[#c8f031]/30 px-2.5 py-0.5 text-[10px] font-semibold text-[#d2f55a]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#c8f031]" />
                 Dedicated Onboarding Desk
               </span>
 

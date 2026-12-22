@@ -11,7 +11,7 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
   return (
     <form action={action} className="space-y-3 w-full">
       {resetSuccess && !error && (
-        <p className="text-xs text-[#ff9a73] text-center font-medium bg-[#1b110d] border border-[#141416] rounded-full py-1.5 px-3">
+        <p className="text-xs text-[#e3f98a] text-center font-medium bg-[#161616] border border-[#171717] rounded-full py-1.5 px-3">
           Password updated successfully. Please log in.
         </p>
       )}
@@ -24,7 +24,7 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
         required
         placeholder="Email address"
         aria-label="Email address"
-        className="w-full rounded-full border border-zinc-800 bg-zinc-900 px-5 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
+        className="w-full rounded-full border border-zinc-800 bg-zinc-900 px-5 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition"
       />
 
       <div className="relative">
@@ -37,7 +37,7 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
           required
           placeholder="Password"
           aria-label="Password"
-          className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#ff5a1f] focus:ring-2 focus:ring-[#ff5a1f]/30 transition"
+          className="w-full rounded-full border border-zinc-800 bg-zinc-900 pl-5 pr-11 py-3 text-sm text-zinc-50 placeholder:text-zinc-400 outline-none focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30 transition"
         />
         <button
           type="button"
@@ -61,7 +61,7 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
       <div className="flex justify-end px-2">
         <Link
           href="/center-admin/forgot-password"
-          className="text-xs text-[#ff7a47] hover:text-[#ff9a73] font-semibold hover:underline"
+          className="text-xs text-[#e3f98a] hover:text-[#e3f98a] font-semibold hover:underline"
         >
           Forgot password?
         </Link>
@@ -76,7 +76,7 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-full bg-[#ff5a1f] hover:bg-[#ff7440] active:scale-[0.99] text-zinc-950 font-semibold py-3 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
+        className="w-full rounded-full bg-[#c8f031] hover:bg-[#c8f031] active:scale-[0.99] text-zinc-950 font-semibold py-3 text-sm transition shadow-sm cursor-pointer disabled:opacity-60"
       >
         {pending ? "Signing in…" : "Log in"}
       </button>

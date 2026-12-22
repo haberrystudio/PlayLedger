@@ -25,17 +25,17 @@ export default async function CustomerLobbyDisplayPage({
 
   if (!data) {
     return (
-      <main className="min-h-screen bg-[#0c0b0a] text-white flex items-center justify-center p-6">
+      <main className="min-h-screen bg-[#090909] text-white flex items-center justify-center p-6">
         <p className="text-sm text-zinc-400">Lobby display unavailable for this center.</p>
       </main>
     );
   }
 
   return (
-    <main className="min-h-screen bg-[#0c0b0a] text-white p-6 sm:p-10 space-y-8">
+    <main className="min-h-screen bg-[#090909] text-white p-6 sm:p-10 space-y-8">
       <header className="flex items-center justify-between border-b border-zinc-800 pb-4">
         <div className="flex items-center gap-3">
-          <span className="w-9 h-9 rounded-xl bg-[#ff5a1f] text-zinc-950 font-black flex items-center justify-center">
+          <span className="w-9 h-9 rounded-xl bg-[#c8f031] text-zinc-950 font-black flex items-center justify-center">
             P
           </span>
           <div>
@@ -81,7 +81,7 @@ export default async function CustomerLobbyDisplayPage({
           })}
         </section>
 
-        <aside className="lg:col-span-4 rounded-2xl bg-[#161514] border border-zinc-800 p-5 space-y-3">
+        <aside className="lg:col-span-4 rounded-2xl bg-[#171717] border border-zinc-800 p-5 space-y-3">
           <h2 className="text-base font-bold text-white">Walk-in Queue ({data.queue.length})</h2>
           {data.queue.length === 0 ? (
             <p className="text-xs text-zinc-500">No groups currently waiting.</p>

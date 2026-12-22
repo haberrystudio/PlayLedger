@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { findGameType } from "./game-catalog";
 import GameArt from "./game-art";
+import { Machine, hasMachine } from "./floor-machines";
 
 export type Tone = "run" | "free" | "pay";
 export type TileKind = "k-snk" | "k-pc" | "k-pod";
@@ -13,18 +14,15 @@ const SCENES = ["race", "field", "space", "neon"] as const;
 
 const hash = (text: string) => [...text].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
 
-/** Which picture a station gets: a table, a PC with tower, or a screen on a pod. */
-export function kindOf(stationType: string, name: string): { kind: TileKind; scene: string; felt?: "pool" | "snooker" } {
+/** Which picture a station gets: a table, a PC with tower, a drawn machine, or a console screen. */
+export function kindOf(stationType: string, name: string): { kind: TileKind; scene: string; felt?: "pool" | "snooker"; brand?: "ps" | "xbox" } {
   const model = findGameType(stationType)?.model;
   const lower = stationType.toLowerCase();
   // snooker tables are green and pool tables blue, like in the 3D view
   if (model === "pool" || /snooker|pool|billiard/.test(lower)) return { kind: "k-snk", scene: "", felt: /snooker/.test(lower) ? "snooker" : "pool" };
   if (model === "pc" || /\bpc\b|computer/.test(lower)) return { kind: "k-pc", scene: "neon" };
-  if (model === "vr") return { kind: "k-pod", scene: "space" };
-  if (model === "sim") return { kind: "k-pod", scene: "race" };
-  if (model === "court") return { kind: "k-pod", scene: "field" };
-  if (/xbox/.test(lower)) return { kind: "k-pod", scene: "space" };
-  if (/ps\d|playstation/.test(lower)) return { kind: "k-pod", scene: "race" };
+  if (/xbox/.test(lower)) return { kind: "k-pod", scene: "space", brand: "xbox" };
+  if (/ps\d|playstation/.test(lower)) return { kind: "k-pod", scene: "race", brand: "ps" };
   return { kind: "k-pod", scene: SCENES[hash(name) % SCENES.length] };
 }
 
@@ -101,21 +99,26 @@ export function Gs({ scene, pc }: { scene: string; pc: boolean }) {
   );
 }
 
-/** Everything drawn on a board tile behind its label: felt, frame, balls and pockets, or the screen. */
-/** The drawing of the game itself (bowling lane, darts, racing seat...), so a station is known by its picture. */
-function TypeArt({ type }: { type: string }) {
+/** What stands on a tile or phone card: the PC, a drawn machine, or a console screen with its gamepad. */
+function Picture({ kind, scene, stationType }: { kind: TileKind; scene: string; stationType: string }) {
+  if (kind === "k-pod" && hasMachine(stationType)) return <Machine stationType={stationType} />;
   return (
-    <div className="gs-type">
-      <GameArt type={type} />
-    </div>
+    <>
+      <Gs scene={scene} pc={kind === "k-pc"} />
+      {kind === "k-pod" && (
+        <div className="gs-type">
+          <GameArt type={stationType} />
+        </div>
+      )}
+    </>
   );
 }
 
-export function TileDeco({ kind, scene, stationType }: { kind: TileKind; scene: string; stationType: string }) {
+/** Everything drawn on a board tile behind its label: felt, frame, balls and pockets, or the picture. */
+export function TileDeco(props: { kind: TileKind; scene: string; stationType: string }) {
   return (
     <div className="deco">
-      {kind !== "k-snk" && <Gs scene={scene} pc={kind === "k-pc"} />}
-      {kind === "k-pod" && <TypeArt type={stationType} />}
+      {props.kind !== "k-snk" && <Picture {...props} />}
       <i className="ball c" />
       <i className="ball r1" />
       <i className="ball r2" />
@@ -128,8 +131,8 @@ export function TileDeco({ kind, scene, stationType }: { kind: TileKind; scene: 
 }
 
 /** The thumbnail on a phone card and in the phone sheet. */
-export function PhoneArt({ kind, scene, stationType }: { kind: TileKind; scene: string; stationType: string }) {
-  if (kind === "k-snk")
+export function PhoneArt(props: { kind: TileKind; scene: string; stationType: string }) {
+  if (props.kind === "k-snk")
     return (
       <div className="mt">
         <i className="b1" />
@@ -138,10 +141,5 @@ export function PhoneArt({ kind, scene, stationType }: { kind: TileKind; scene: 
         <i className="cb" />
       </div>
     );
-  return (
-    <>
-      <Gs scene={scene} pc={kind === "k-pc"} />
-      {kind === "k-pod" && <TypeArt type={stationType} />}
-    </>
-  );
+  return <Picture {...props} />;
 }

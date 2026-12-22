@@ -1,8 +1,8 @@
 "use client";
 
 // The floor view, drawn like the one on the getplayledger landing page (green felt tables, console and PC
-// pictures, counter card, legend). Every station stands where it stands in the 3D room, inside the same
-// labelled zones, plus the billing counter. The 3D layout is the source of truth, so moving things in the
+// pictures, legend). Every station stands where it stands in the 3D room, inside the same
+// labelled zones. The 3D layout is the source of truth, so moving things in the
 // floor-plan editor moves them here. "Edit layout" lets the cashier nudge cards on this map only:
 // those nudges are saved in this browser as offsets from the 3D position and never reach the 3D view.
 
@@ -101,14 +101,12 @@ function squeeze(spans: number[][]) {
 
 export function FloorMap({
   stations,
-  floorPlan,
   card,
   onPick,
   layoutKey,
   panel,
 }: {
   stations: MapStation[];
-  floorPlan: { elements?: { type?: string; x: number; y: number; w: number; h: number }[] } | null | undefined;
   card: (station: MapStation) => MapCard;
   onPick: (station: MapStation) => void;
   /** Where this browser remembers the 2D-only nudges, e.g. the centre id. */
@@ -156,10 +154,9 @@ export function FloorMap({
       return st ? [{ st, ...toPx(p.x, p.z, p.w, p.d) }] : [];
     });
     const rawZones = autoZones.map((z) => ({ id: z.id, label: z.label, ...toPx(z.x, z.z, z.w, z.d) }));
-    const rawDesk = floorPlan?.elements?.find((e) => e.type === "desk");
     // Empty floor is squeezed down to a small aisle so the cards can be big; the order and
     // neighbours of everything stay as they are in the 3D room.
-    const spans: Box[] = [...rawCards, ...rawZones, ...(rawDesk ? [rawDesk] : [])];
+    const spans: Box[] = [...rawCards, ...rawZones];
     const across = squeeze(spans.map((b) => [b.x, b.x + b.w]));
     const down = squeeze(spans.map((b) => [b.y, b.y + b.h]));
     const fit = (b: Box): Box => ({ x: across(b.x), y: down(b.y), w: across(b.x + b.w) - across(b.x), h: down(b.y + b.h) - down(b.y) });
@@ -172,14 +169,13 @@ export function FloorMap({
     while (g > 1 && fitted.some((a, i) => fitted.some((b, j) => j > i && clash(grown(a, g), grown(b, g))))) g -= 0.025;
     const cards = fitted.map((c) => ({ ...c, ...grown(c, Math.max(1, g)) }));
     const zones = rawZones.map((z) => ({ ...z, ...fit(z) }));
-    const desk = rawDesk ? fit(rawDesk) : undefined;
-    const everything: Box[] = [...cards, ...zones, ...(desk ? [desk] : [])];
+    const everything: Box[] = [...cards, ...zones];
     const x0 = Math.min(...everything.map((b) => b.x)) - PAD;
     const y0 = Math.min(...everything.map((b) => b.y)) - PAD;
     const x1 = Math.max(...everything.map((b) => b.x + b.w)) + PAD;
     const y1 = Math.max(...everything.map((b) => b.y + b.h)) + PAD;
-    return { cards, zones, desk, x0, y0, width: x1 - x0, height: y1 - y0 };
-  }, [stations, floorPlan]);
+    return { cards, zones, x0, y0, width: x1 - x0, height: y1 - y0 };
+  }, [stations]);
 
   if (layout.cards.length === 0) return <p className="lx-map-hint">No stations on the floor yet. Add one with + Add Station.</p>;
 
@@ -236,15 +232,6 @@ export function FloorMap({
   const nudged = Object.keys(offsets).length > 0;
 
   const tabs = ["All", ...Array.from(new Set(layout.cards.map((c) => groupOf(c.st.stationType))))];
-  const counter = (
-    <>
-      <span className="pl-lbl">Counter</span>
-      <b className="num">{panel.today}</b>
-      <small>collected today</small>
-      <i className="pos" />
-    </>
-  );
-
   return (
     <div className="lf">
       <figure className="panel ui" aria-label="Live floor view">
@@ -318,25 +305,20 @@ export function FloorMap({
                 <h3>{z.label}</h3>
               </section>
             ))}
-            {layout.desk && (
-              <div className="pl-counter" style={pct(layout.desk)} aria-label="Billing counter">
-                {counter}
-              </div>
-            )}
             {layout.cards.map((c) => {
               const { st } = c;
               const id = String(st.id);
               const [dx, dy] = clamp(c, ...(offsets[id] ?? [0, 0]));
               const box = { ...c, x: c.x + dx, y: c.y + dy };
               const info = card(st);
-              const { kind, scene, felt } = kindOf(st.stationType, st.name);
+              const { kind, scene, felt, brand } = kindOf(st.stationType, st.name);
               const hidden = tab !== "All" && groupOf(st.stationType) !== tab;
               return (
                 <div
                   key={id}
                   role="button"
                   tabIndex={0}
-                  className={`tile ${kind}${felt ? ` felt-${felt}` : ""} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}${hidden ? " hid" : ""}`}
+                  className={`tile ${kind}${felt ? ` felt-${felt}` : ""}${brand ? ` b-${brand}` : ""} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}${hidden ? " hid" : ""}`}
                   data-nudged={dx !== 0 || dy !== 0}
                   style={pct(box)}
                   onClick={() => {
@@ -357,7 +339,7 @@ export function FloorMap({
                       {st.name}
                     </div>
                     <div className="tt num" suppressHydrationWarning>{info.tt}</div>
-                    <div className="ta num" suppressHydrationWarning>{info.ta}</div>
+                    <div className="ta num" suppressHydrationWarning>{info.over && info.amount ? `${info.amount} so far` : info.ta}</div>
                   </div>
                 </div>
               );
@@ -365,7 +347,6 @@ export function FloorMap({
           </div>
         </div>
         <div className="lf-foot">
-          {!layout.desk && <div className="pl-counter lf-counter">{counter}</div>}
           <div className="pl-legend">
             <span><i style={{ background: "var(--yellow)" }} />Running</span>
             <span><i style={{ background: "var(--chalk)" }} />Free</span>

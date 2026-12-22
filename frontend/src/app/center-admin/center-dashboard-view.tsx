@@ -1119,7 +1119,6 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     <div className="lf-desk">
                       <FloorMap
                         stations={stations}
-                        floorPlan={center.floorPlan}
                         layoutKey={center.id}
                         panel={floorPanel}
                         card={stationCard}

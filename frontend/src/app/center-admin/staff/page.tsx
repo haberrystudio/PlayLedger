@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { centerSessionCookie, fetchCenterDashboard } from "@/services";
-import { StaffDashboardView } from "./staff-view";
+import { CenterDashboardView } from "../center-dashboard-view";
 
 export const instant = false;
 
@@ -44,5 +44,5 @@ export default async function CenterAdminStaffPage() {
     redirect((data.maxCenters ?? 1) > 1 ? "/center-admin/owner" : "/center-admin");
   }
 
-  return <StaffDashboardView key={data.center?.id} data={data} />;
+  return <CenterDashboardView key={data.center?.id} data={data} />;
 }

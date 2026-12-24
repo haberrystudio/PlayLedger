@@ -5,7 +5,7 @@ import { OwnerDashboardView, type OwnerOverviewData } from "./owner-view";
 
 export const instant = false;
 
-export default async function CenterAdminOwnerPage() {
+export default async function CenterAdminOwnerPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const token = (await cookies()).get(centerSessionCookie)?.value;
   if (!token) {
     redirect("/center-admin/login");
@@ -45,5 +45,6 @@ export default async function CenterAdminOwnerPage() {
     );
   }
 
-  return <OwnerDashboardView data={data} />;
+  const { tab } = await searchParams;
+  return <OwnerDashboardView data={data} startTab={tab === "staff" ? "staff" : "centers"} />;
 }

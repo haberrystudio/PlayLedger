@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useNowMs } from "./live-timers";
-import { quotePaise, sessionRates } from "./session-quote";
+import { priceOptions, pricedPlayers, quotePaise, sessionRates } from "./session-quote";
 import "./start-session.css";
 
 export interface StartDraft {
@@ -16,6 +16,8 @@ export interface StartDraft {
   customMinutes: string;
   startedMinutesAgo: string;
   players: number;
+  /** A named choice on this station, such as "With VR". Empty is the normal price. */
+  option: string;
   extraControllers: number;
   advance: string;
   payBy: "cash" | "upi" | "split";
@@ -31,6 +33,7 @@ export const EMPTY_DRAFT: StartDraft = {
   customMinutes: "45",
   startedMinutesAgo: "",
   players: 1,
+  option: "",
   extraControllers: 0,
   advance: "",
   payBy: "cash",
@@ -115,9 +118,11 @@ export function StartSession({
   const open = d.length === "open";
   const ago = Math.round(Number(d.startedMinutesAgo) || 0);
   const startMs = nowMs - ago * 60_000;
-  const rate = sessionRates(station, center, d.players, startMs);
+  const options = priceOptions(station);
+  const byPlayers = pricedPlayers(station).length > 1;
+  const rate = sessionRates(station, center, d.players, startMs, d.option);
   const people = rate.perPlayer ? d.players : 1;
-  const costPaise = open ? 0 : quotePaise(station, center, { minutes, players: d.players, extraControllers: d.extraControllers, at: startMs });
+  const costPaise = open ? 0 : quotePaise(station, center, { minutes, players: d.players, extraControllers: d.extraControllers, at: startMs, option: d.option });
   const advancePaise = toPaise(d.advance);
   const splitCash = toPaise(d.splitCash);
 
@@ -253,12 +258,27 @@ export function StartSession({
               )}
             </div>
 
+            {options.length > 0 && (
+              <div className="ss-field" role="group" aria-labelledby={`${id}-option`}>
+                <span className="ss-head" id={`${id}-option`}>Play</span>
+                <div className="ss-grid">
+                  {["", ...options].map((o) => (
+                    <button key={o} type="button" className="ss-pick is-priced" aria-pressed={d.option === o} onClick={() => set({ option: o })}>
+                      {o || "Normal"}
+                      <small>{rupees(sessionRates(station, center, d.players, startMs, o).hour)} / hour</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="ss-field" role="group" aria-labelledby={`${id}-players`}>
               <span className="ss-head" id={`${id}-players`}>Players</span>
               <div className="ss-grid is-four">
                 {[1, 2, 3, 4].map((n) => (
-                  <button key={n} type="button" className="ss-pick" aria-pressed={d.players === n} onClick={() => set({ players: n })}>
+                  <button key={n} type="button" className={byPlayers ? "ss-pick is-priced" : "ss-pick"} aria-label={`${n} player${n > 1 ? "s" : ""}`} aria-pressed={d.players === n} onClick={() => set({ players: n })}>
                     {n}
+                    {byPlayers && !d.option && <small>{rupees(sessionRates(station, center, n, startMs).hour)} / hour</small>}
                   </button>
                 ))}
               </div>

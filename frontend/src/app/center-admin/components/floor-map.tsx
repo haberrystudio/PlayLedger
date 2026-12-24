@@ -69,19 +69,23 @@ export interface FloorPanelInfo {
   onOpenBills?: () => void; // makes "still to collect" a button that opens them
 }
 
-const PAD = 24; // empty floor kept around everything, in floor-plan px
+const PAD = 14; // empty floor kept around everything, in floor-plan px
 const STEP = 10; // nudges snap to this, in floor-plan px
-const MIN_SCALE = 0.95; // on screen px per floor-plan px: below this the map scrolls sideways
+const MIN_SCALE = 0.55; // on screen px per floor-plan px: below this the cards are unreadable, so the map scrolls
+const MIN_HEIGHT = 280; // the map is never squeezed below this, even on a very short screen
 const MAX_SCALE = 2.4;
-const MAX_GROW = 1.4; // how much bigger than its 3D footprint a card may get
+const MAX_SPREAD = 2.2; // how far the floor may be widened to use a wide screen
+const MAX_GROW = 1.7; // how much bigger than its 3D footprint a card may get
+const MIN_W = 104; // a narrow station, such as a bowling lane, still gets a card wide enough for its timer
 const GROW_GAP = 8; // space kept between neighbouring cards, in floor-plan px
+const ZONE_NAME = 30; // height kept free for a zone's name
 
 type Box = { x: number; y: number; w: number; h: number };
 type Offsets = Record<string, [number, number]>;
 
 /** Returns a position mapper that shrinks any empty stretch to a small aisle. */
 function squeeze(spans: number[][]) {
-  const aisle = 22;
+  const aisle = 12;
   const stops: { from: number; cut: number }[] = [];
   let end = -Infinity;
   let cut = 0;
@@ -140,6 +144,32 @@ export function FloorMap({
     }
   };
 
+  // The space left on the screen below the panel's header: the whole floor is fitted into it,
+  // so every station is in sight without scrolling.
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const measure = () => {
+      const el = boxRef.current;
+      if (!el || el.clientWidth === 0) return; // hidden on phones
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const pad = getComputedStyle(el);
+      const w = Math.floor(el.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight));
+      const h = Math.max(MIN_HEIGHT, Math.floor(window.innerHeight - top - 78)); // 78 = padding under the map and the page edge
+      setRoom((r) => (r && r.w === w && r.h === h ? r : { w, h }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (boxRef.current) ro.observe(boxRef.current);
+    ro.observe(document.body); // a notice above the map moves it down
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [stations.length]);
+  const aspect = room ? room.w / room.h : null;
+
   const layout = useMemo(() => {
     const { placed, autoZones } = layoutStations(stations);
     const byId = new Map(stations.map((s) => [String(s.id), s]));
@@ -151,7 +181,7 @@ export function FloorMap({
     });
     const rawCards = placed.flatMap((p) => {
       const st = byId.get(String(p.station.id));
-      return st ? [{ st, ...toPx(p.x, p.z, p.w, p.d) }] : [];
+      return st ? [{ st, ...toPx(p.x, p.z, Math.max(p.w, MIN_W / UNIT), p.d) }] : [];
     });
     const rawZones = autoZones.map((z) => ({ id: z.id, label: z.label, ...toPx(z.x, z.z, z.w, z.d) }));
     // Empty floor is squeezed down to a small aisle so the cards can be big; the order and
@@ -160,26 +190,59 @@ export function FloorMap({
     const across = squeeze(spans.map((b) => [b.x, b.x + b.w]));
     const down = squeeze(spans.map((b) => [b.y, b.y + b.h]));
     const fit = (b: Box): Box => ({ x: across(b.x), y: down(b.y), w: across(b.x + b.w) - across(b.x), h: down(b.y + b.h) - down(b.y) });
-    const fitted = rawCards.map((c) => ({ ...c, ...fit(c) }));
-    // Cards grow around their centre, all by the same amount, as far as the closest neighbours
-    // allow, so the floor looks fuller without moving anything.
+    let fitted = rawCards.map((c) => ({ ...c, ...fit(c) }));
+    let zones = rawZones.map((z) => ({ ...z, ...fit(z) }));
+    // A wide screen has room to spare at the sides: spread the floor across it. Cards keep their
+    // size and order, zones stretch around them.
+    if (aspect) {
+      const all: Box[] = [...fitted, ...zones];
+      const left = Math.min(...all.map((b) => b.x));
+      const inner = Math.max(...all.map((b) => b.x + b.w)) - left;
+      const tall = Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y)) + PAD * 2;
+      const target = Math.min(inner * MAX_SPREAD, tall * aspect - PAD * 2);
+      if (target > inner) {
+        const zoneBy = target / inner;
+        fitted = fitted.map((c) => ({ ...c, x: inner > c.w ? left + ((c.x - left) * (target - c.w)) / (inner - c.w) : left + (target - c.w) / 2 }));
+        zones = zones.map((z) => ({ ...z, x: left + (z.x - left) * zoneBy, w: z.w * zoneBy }));
+      }
+    }
+    // Cards grow around their centre as far as their neighbours allow, so the floor looks fuller
+    // without moving anything: first all together, then each one into the free floor around it.
     const grown = (b: Box, g: number): Box => ({ x: b.x - ((g - 1) * b.w) / 2, y: b.y - ((g - 1) * b.h) / 2, w: b.w * g, h: b.h * g });
     const clash = (a: Box, b: Box) => a.x < b.x + b.w + GROW_GAP && b.x < a.x + a.w + GROW_GAP && a.y < b.y + b.h + GROW_GAP && b.y < a.y + a.h + GROW_GAP;
     let g = MAX_GROW;
     while (g > 1 && fitted.some((a, i) => fitted.some((b, j) => j > i && clash(grown(a, g), grown(b, g))))) g -= 0.025;
-    const cards = fitted.map((c) => ({ ...c, ...grown(c, Math.max(1, g)) }));
-    const zones = rawZones.map((z) => ({ ...z, ...fit(z) }));
+    const sizes = fitted.map(() => Math.max(1, g));
+    for (let more = true; more; ) {
+      more = false;
+      for (let i = 0; i < fitted.length; i++) {
+        const next = sizes[i] + 0.025;
+        if (next > MAX_GROW || fitted.some((b, j) => j !== i && clash(grown(fitted[i], next), grown(b, sizes[j])))) continue;
+        sizes[i] = next;
+        more = true;
+      }
+    }
+    const cards = fitted.map((c, i) => ({ ...c, ...grown(c, sizes[i]) }));
+    // A zone wraps its grown cards, with room for its name above them.
+    zones = zones.map((z) => {
+      const own = cards.filter((c) => c.x + c.w / 2 >= z.x && c.x + c.w / 2 <= z.x + z.w && c.y + c.h / 2 >= z.y && c.y + c.h / 2 <= z.y + z.h);
+      if (!own.length) return z;
+      const x = Math.min(z.x, ...own.map((c) => c.x - 8));
+      const y = Math.min(z.y, ...own.map((c) => c.y - ZONE_NAME));
+      return { ...z, x, y, w: Math.max(z.x + z.w, ...own.map((c) => c.x + c.w + 8)) - x, h: Math.max(z.y + z.h, ...own.map((c) => c.y + c.h + 8)) - y };
+    });
     const everything: Box[] = [...cards, ...zones];
     const x0 = Math.min(...everything.map((b) => b.x)) - PAD;
     const y0 = Math.min(...everything.map((b) => b.y)) - PAD;
     const x1 = Math.max(...everything.map((b) => b.x + b.w)) + PAD;
     const y1 = Math.max(...everything.map((b) => b.y + b.h)) + PAD;
     return { cards, zones, x0, y0, width: x1 - x0, height: y1 - y0 };
-  }, [stations]);
+  }, [stations, aspect]);
 
   if (layout.cards.length === 0) return <p className="lx-map-hint">No stations on the floor yet. Add one with + Add Station.</p>;
 
   const { x0, y0, width, height } = layout;
+  const scale = room ? Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.min(room.w / width, room.h / height))) : 1;
   const pct = (b: Box): CSSProperties => ({
     left: `${((b.x - x0) / width) * 100}%`,
     top: `${((b.y - y0) / height) * 100}%`,
@@ -240,6 +303,17 @@ export function FloorMap({
             <div className="ui-title">{panel.title}</div>
             <div className="ui-sub">{panel.subtitle}</div>
           </div>
+        <div className="pills">
+          <span className="pill"><i style={{ background: "var(--yellow)" }} />{panel.run} playing</span>
+          <span className="pill"><i style={{ background: "#8c8c8c" }} />{panel.free} free</span>
+          <span className="pill"><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
+        </div>
+        {panel.feed && (
+          <div className="feed">
+            <i />
+            <span>{panel.feed}</span>
+          </div>
+        )}
           {panel.onOpenBills && (panel.bills ?? 0) > 0 ? (
             <button type="button" className="ui-collect" onClick={panel.onOpenBills} title="Open the bills waiting to be paid">
               <span className="num">{panel.collect}</span>
@@ -254,17 +328,6 @@ export function FloorMap({
             </div>
           )}
         </div>
-        <div className="pills">
-          <span className="pill"><i style={{ background: "#fff" }} />{panel.run} running</span>
-          <span className="pill"><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
-          <span className="pill"><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
-        </div>
-        {panel.feed && (
-          <div className="feed">
-            <i />
-            <span>{panel.feed}</span>
-          </div>
-        )}
         <div className="lf-row">
         <div className="tabs" role="group" aria-label="Filter by game">
           {tabs.map((t) => (
@@ -293,12 +356,12 @@ export function FloorMap({
           )}
         </div>
         </div>
-        <div className="lx-map-scroll">
+        <div className="lx-map-scroll" ref={boxRef}>
           <div
             ref={planRef}
             className="floor-grid plan"
             data-editing={editing}
-            style={{ aspectRatio: `${width} / ${height}`, width: `max(100%, ${Math.round(width * MIN_SCALE)}px)`, maxWidth: `${Math.round(width * MAX_SCALE)}px` }}
+            style={{ aspectRatio: `${width} / ${height}`, width: Math.round(width * scale), ["--s" as string]: scale.toFixed(3) }}
           >
             {layout.zones.map((z) => (
               <section key={z.id} className="lx-zone" style={pct(z)} aria-label={z.label}>
@@ -346,15 +409,6 @@ export function FloorMap({
             })}
           </div>
         </div>
-        <div className="lf-foot">
-          <div className="pl-legend">
-            <span><i style={{ background: "#fff" }} />Running</span>
-            <span><i style={{ background: "var(--chalk)" }} />Free</span>
-            <span><i style={{ background: "var(--red)" }} />To collect</span>
-          </div>
-          <span className="pl-door">Entrance</span>
-        </div>
-        <div className="tap-hint">Tap a station to start it, stop it or settle it.</div>
       </figure>
     </div>
   );

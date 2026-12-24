@@ -31,6 +31,15 @@ export class StationsService {
     });
   }
 
+  /** Bills are matched to stations by name, so two stations must not share one. */
+  private async assertNameFree(venueId: string, name: string, exceptId?: string) {
+    const taken = await this.prisma.station.findFirst({
+      where: { venueId, name: { equals: name, mode: 'insensitive' }, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (taken) throw new ConflictException(`You already have a station called ${name}. Choose another name.`);
+  }
+
   async createStation(body: unknown, principal: CenterPrincipal) {
     this.access.assertPermission(principal, 'station:manage');
     const venueId = principal.venueId;
@@ -69,6 +78,8 @@ export class StationsService {
         'Valid non-negative hourly and 30-minute INR prices are required.',
       );
     }
+
+    await this.assertNameFree(venueId, name);
 
     const totalControllers = Math.max(1, Math.min(12, Math.round(Number(input.totalControllers) || 2)));
     const station = await this.prisma.$transaction(async (tx) => {
@@ -144,7 +155,10 @@ export class StationsService {
     };
 
     const data: Record<string, unknown> = {};
-    if (input.name?.trim()) data.name = input.name.trim();
+    if (input.name?.trim()) {
+      data.name = input.name.trim();
+      if (data.name !== station.name) await this.assertNameFree(station.venueId, input.name.trim(), id);
+    }
     if (input.stationType?.trim()) data.stationType = input.stationType.trim();
     if (input.floorName?.trim()) data.floorName = input.floorName.trim();
     if (input.zoneName?.trim()) data.zoneName = input.zoneName.trim();

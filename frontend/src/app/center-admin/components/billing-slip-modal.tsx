@@ -1,5 +1,6 @@
 "use client";
 
+import { groupLines } from "../use-snacks";
 import { useState } from "react";
 
 interface BillingSlipModalProps {
@@ -31,17 +32,21 @@ export function playedText(totalSeconds: number) {
 const inr = (n: unknown) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
 const clock = (d: unknown) => new Date(d as string).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
+/** Everything on the bill, play time first. */
+function billLines(slip: any) {
+  return groupLines(slip.items ?? []).sort((a: any, b: any) => Number(b.itemType === "play") - Number(a.itemType === "play"));
+}
+
 /** Plain-text bill for WhatsApp. The cashier picks the contact in WhatsApp, so no phone number is needed. */
 export function buildBillText(slip: any, center: any) {
   const lines = [`*${center?.name ?? "PlayLedger"}*`, `Bill ${slip.slipNumber}`, ""];
-  if (slip.billType === "group") {
-    for (const it of slip.items ?? []) {
-      lines.push(`${it.description}${it.quantity > 1 ? ` x${it.quantity}` : ""}: ${inr(Math.round(it.totalPaise / 100))}`);
-    }
-  } else {
+  if (slip.billType !== "group") {
     lines.push(`${slip.stationName}, ${slip.customerName}`);
-    lines.push(`Played: ${formatDuration(slip.activeSeconds)}`);
+    if (slip.activeSeconds > 0) lines.push(`Played: ${playedText(slip.activeSeconds)}`);
+    lines.push("");
   }
+  for (const it of billLines(slip)) lines.push(`${it.description}${it.quantity > 1 ? ` x${it.quantity}` : ""}: ${inr(Math.round(it.totalPaise / 100))}`);
+  if (slip.discountPaise > 0) lines.push(`Discount: -${inr(slip.discountPaise / 100)}`);
   if (slip.taxInr > 0) lines.push(`GST: ${inr(slip.taxInr)}`);
   lines.push("", `*Total: ${inr(slip.totalInr)}*`);
   if (slip.paymentStatus === "partial") lines.push(`Advance paid: ${inr(slip.paidPaise / 100)}`, `*Left to pay: ${inr(slip.totalInr - slip.paidPaise / 100)}*`);
@@ -128,7 +133,7 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
         {/* What it is made of */}
         <div className="mt-3 divide-y divide-white/[0.06]">
           {isGroup || items.length > 0 ? (
-            items.map((it: any) => (
+            billLines(slip).map((it) => (
               <Row
                 key={it.id}
                 label={`${it.description}${it.quantity > 1 ? ` × ${it.quantity}` : ""}`}
@@ -142,6 +147,7 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
           {!isGroup && hasRates && (
             <Row label={slip.billingRule === "pro_rata" ? "Rate (charged by the minute)" : "Rate"} value={`${inr(slip.hourlyRateInr)} / hour`} />
           )}
+          {Number(slip.discountPaise) > 0 && <Row label="Discount" value={`-${inr(slip.discountPaise / 100)}`} />}
           {Number(slip.taxInr) > 0 && <Row label="GST" value={inr(slip.taxInr)} />}
           {paidInr > 0 && (!paid || changePaise > 0) && <Row label="Advance paid" value={inr(paidInr)} />}
           {paidInr > 0 && !paid && <Row label="Left to pay" value={inr(dueInr)} />}
@@ -169,7 +175,7 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
               type="button"
               disabled={isPending}
               onClick={() => onSettle(slip.id, payMethod)}
-              className="mt-3 min-h-14 w-full rounded-full bg-[#c8f031] text-base font-extrabold text-[#141a00] shadow-[0_10px_24px_-12px_rgba(255,90,31,0.7)] transition hover:bg-[#c8f031] active:scale-[0.98] disabled:opacity-60"
+              className="mt-3 min-h-14 w-full rounded-full bg-[#c8f031] text-base font-extrabold text-[#141a00] shadow-[0_10px_24px_-12px_rgba(200,240,49,0.45)] transition hover:bg-[#c8f031] active:scale-[0.98] disabled:opacity-60"
             >
               {isPending ? "Saving…" : `Collect ${inr(dueInr)} · ${payMethod.toUpperCase()}`}
             </button>

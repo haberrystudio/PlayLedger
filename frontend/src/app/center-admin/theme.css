@@ -261,7 +261,7 @@ body:has(.gl) {
 .gl .lx .pos-head h2, .gl .lx .pos-shelf b, .gl .lx .pos-sum b, .gl .lx .fin-big, .gl .lx .lx-stats [data-tone="money"] b { color: var(--gl-amount); }
 .gl .lx .pos-head h2[data-clear="true"] { color: var(--gl-paid); }
 .gl .lx .lx-tiles li[data-state="ready"] { --st-bg: #161616; --st-line: #2b2b2b; }
-.gl .lx .lx-tiles li[data-state="occupied"] { --st-bg: #232323; --st-line: #e5e5e5; }
+.gl .lx .lx-tiles li[data-state="occupied"] { --st-bg: #1d2408; --st-line: #c8f031; }
 .gl .lx .lx-tiles li[data-state="paused"] { --st-bg: #1b1b1b; --st-line: #7c7c7c; }
 .gl .lx .lx-state[data-state="active"]::before { background: #fff; }
 .gl .lx .mg-group { --game: #f5f5f5 !important; }
@@ -276,3 +276,93 @@ body:has(.gl) {
 .gl .pl-floorgrid { filter: grayscale(1) brightness(0.8); }
 .gl .lx .pos-slip .pos-total b { color: #161616; }
 .gl .lx .pos-slip .pos-total[data-due="true"] b { color: #a8231a; }
+
+/* List view: the same meaning as the floor map. Lime is playing, plain grey is free. */
+.gl .lx .lx-tiles li[data-state="occupied"] .lx-tile-top span { background: #c8f031; border-color: #c8f031; color: #141a00; }
+.gl .lx .lx-tiles li[data-state="ready"] .lx-tile-top span { color: #b8b8b8; }
+.gl .lx .pl-arena-label[data-free] .pl-arena-name { color: #d0d0d0; }
+
+/* Running session: how many of each snack */
+.gl .lx-run { --c: #c8f031; }
+.gl .lx-run[data-state="over"] { --c: #ff6a5c; }
+.gl .lx-run[data-state="paused"] { --c: #e5e5e5; }
+.lx-run-count { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 99px; background: rgba(200, 240, 49, 0.16); color: #d2f55a; font-style: normal; font-weight: 800; animation: snack-pop 0.22s ease-out; }
+@keyframes snack-pop { from { transform: scale(0.6); } 60% { transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .lx-run-count { animation: none; } }
+.gl .lx .lx-stats li[data-tone="free"] svg, .gl .lx .lx-key [data-state="ready"] svg { color: #a8a8a8; }
+.gl .lx .lx-stats li[data-tone="free"] b { color: #fff; }
+.gl .lx .lx-stats li[data-tone="playing"] svg, .gl .lx .lx-key [data-state="occupied"] svg { color: #c8f031; }
+
+/* Desktop: slim notices, so the floor map keeps the height */
+@media (min-width: 900px) { .gl .lx .lx-attn:not([open]) { padding-block: 6px; min-height: 0; margin-block: 0 10px; } }
+
+/* Editing a drink or snack in place */
+.gl .lx .mg-tiles li.mg-editing { border-color: #c8f031; }
+.gl .lx .mg-editing .mg-acts { grid-column: 1 / -1; }
+.gl .lx .mg-tiles:has(.mg-editing) { align-items: start; }
+
+/* − 2 + : the same control for every snack, drink and extra */
+.stp { display: inline-flex; align-items: center; flex: none; padding: 3px; border-radius: 99px; background: #0b0b0b; border: 1px solid #343434; }
+.stp[data-on] { border-color: rgba(200, 240, 49, 0.6); }
+.stp button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #2a2a2a; color: #fff; cursor: pointer; touch-action: manipulation; user-select: none; transition: transform 0.1s, background 0.15s; }
+.stp button:hover:not(:disabled) { background: #3a3a3a; }
+.stp button:active:not(:disabled) { transform: scale(0.9); }
+.stp .stp-add { background: #c8f031; color: #141a00; }
+.stp .stp-add:hover:not(:disabled) { background: #dcfb66; }
+.stp button:disabled { opacity: 0.35; cursor: default; }
+.stp button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.stp svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.stp output { min-width: 40px; text-align: center; font: 800 18px var(--lx-display), sans-serif; font-variant-numeric: tabular-nums; color: #8f8f8f; }
+.stp[data-on] output { color: #fff; }
+
+/* List view: one card for each station. Bright means playing, quiet means free. */
+.sl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 12px; }
+.sl li { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px; border-radius: 20px; background: #111; border: 1px solid #262626; color: #f2f2f2; transition: border-color 0.18s, background 0.18s; }
+.sl li:hover { border-color: #4a4a4a; }
+.sl li[data-state="occupied"] { background: linear-gradient(160deg, #2a350a, #141a05 70%); border-color: #c8f031; }
+.sl li[data-state="over"] { background: linear-gradient(160deg, #481713, #210c0a 70%); border-color: #ff6a5c; }
+.sl li[data-state="paused"] { background: #1d1d1d; border-color: #e5e5e5; }
+.sl li[data-state="maintenance"] { border-style: dashed; }
+.sl li[data-state="maintenance"] .sl-top i { opacity: 0.4; }
+.sl-top { display: flex; align-items: center; gap: 12px; }
+.sl-top > i { flex: none; display: grid; place-items: center; width: 52px; height: 52px; padding: 5px; border-radius: 14px; background: rgba(255, 255, 255, 0.07); }
+.sl-top > i svg { width: 100%; height: 100%; }
+.sl-top > div { min-width: 0; flex: 1; }
+.sl-name { display: block; max-width: 100%; text-align: left; font: 800 19px/1.2 var(--lx-display), sans-serif; overflow-wrap: anywhere; }
+button.sl-name { cursor: pointer; }
+button.sl-name::after { content: ""; position: absolute; inset: 0; border-radius: 20px; }
+button.sl-name:focus-visible { outline: none; }
+button.sl-name:focus-visible::after { outline: 2px solid #fff; outline-offset: 2px; }
+.sl-top span { display: block; margin-top: 2px; font-size: 13px; color: #b8b8b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-top em { flex: none; align-self: flex-start; padding: 4px 10px; border-radius: 99px; font: 700 12px/1.3 var(--lx-body), sans-serif; background: #232323; color: #c4c4c4; }
+.sl li[data-state="occupied"] em { background: #c8f031; color: #141a00; }
+.sl li[data-state="over"] em { background: #ff6a5c; color: #240604; }
+.sl li[data-state="paused"] em { background: #f0f0f0; color: #0a0a0a; }
+.sl-price { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; min-height: 58px; align-content: start; }
+.sl-price p { margin: 0; font-size: 13px; color: #b0b0b0; }
+.sl-price p b { margin-right: 3px; font: 800 21px/1.2 var(--lx-display), sans-serif; color: #f2f2f2; font-variant-numeric: tabular-nums; }
+.sl-price small { grid-column: 1 / -1; margin-top: 6px; min-height: 18px; font-size: 13px; color: #a8a8a8; }
+.sl-price small[data-due] { color: #ff9184; font-weight: 700; }
+.sl-live { display: grid; grid-template-columns: 1.35fr 1fr; gap: 0 8px; min-height: 58px; align-content: start; }
+.sl-live span { font-size: 13px; color: #c6c6c6; }
+.sl-live b { display: block; font: 800 27px/1.15 var(--lx-display), sans-serif; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #fff; }
+.sl li[data-state="occupied"] .sl-live > div:first-child b { color: #d8fb5c; }
+.sl li[data-state="over"] .sl-live > div:first-child b { color: #ff9184; }
+.sl-bar { grid-column: 1 / -1; height: 4px; margin-top: 6px; border-radius: 4px; background: linear-gradient(currentColor, currentColor) 0 / calc(var(--p) * 100%) 100% no-repeat, rgba(255, 255, 255, 0.16); color: #c8f031; }
+.sl li[data-state="over"] .sl-bar { color: #ff6a5c; }
+.sl-act { position: relative; z-index: 1; margin-top: auto; min-height: 46px; border-radius: 14px; background: #222; color: #f2f2f2; font-size: 15px; font-weight: 700; cursor: pointer; transition: background 0.15s, color 0.15s, transform 0.1s; }
+.sl-act:hover:not(:disabled) { background: #c8f031; color: #141a00; }
+.sl-act.is-main { background: #f2f2f2; color: #0a0a0a; }
+.sl-act:active:not(:disabled) { transform: scale(0.98); }
+.sl-act:disabled { opacity: 0.5; cursor: default; }
+.sl-act:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.gl .lx .lx-games { gap: 8px; padding: 8px 0; }
+.gl .lx .lx-games button { min-height: 44px; padding: 0 14px 0 8px; gap: 8px; }
+.gl .lx .lx-games button:first-child { padding-left: 16px; }
+.gl .lx .lx-games i { width: 28px; height: 28px; }
+.gl .lx .lx-games i svg { width: 100%; height: 100%; }
+.gl .lx .lx-games strong { font-size: 14.5px; }
+.gl .lx .lx-games span { font-size: 12.5px; }
+@media (max-width: 760px) {
+  .sl { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}

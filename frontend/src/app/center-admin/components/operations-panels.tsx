@@ -1,5 +1,6 @@
 "use client";
 
+import { quotePaise } from "./session-quote";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -23,12 +24,13 @@ import {
   seatQueueEntryAction,
   syncOfflineActionsAction,
   updateBookingStatusAction,
-} from "../actions";
+} from "../client-actions";
 import { Card, Empty, Field, PageHead, Stat } from "./manage-ui";
 import GameArt, { gameColour } from "./game-art";
 
 function rs(paise: number) {
-  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const digits = paise % 100 ? 2 : 0; // ₹80, but ₹225.67
+  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 // ------------------------------------------------------------------
@@ -38,6 +40,21 @@ function rs(paise: number) {
 function localInput(hoursAhead: number) {
   const d = new Date(Date.now() + hoursAhead * 3600 * 1000);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+/** Runs a button's work and shows the reason if it fails, so a refused or offline action never breaks the page. */
+function attempt(
+  start: (work: () => Promise<void>) => void,
+  onNotify: (type: "ok" | "err", text: string) => void,
+  work: () => Promise<unknown>,
+) {
+  start(async () => {
+    try {
+      await work();
+    } catch (err) {
+      onNotify("err", err instanceof Error && err.message ? err.message : "That did not work. Please try again.");
+    }
+  });
 }
 
 export function BookingsQueuePanel({
@@ -187,7 +204,7 @@ export function BookingsQueuePanel({
                       className="mg-btn"
                       disabled={isPending}
                       onClick={() =>
-                        startTransition(async () => {
+                        attempt(startTransition, onNotify, async () => {
                           await updateBookingStatusAction(b.id, "no_show");
                           router.refresh();
                         })
@@ -200,7 +217,7 @@ export function BookingsQueuePanel({
                       className="mg-btn is-bad"
                       disabled={isPending}
                       onClick={() =>
-                        startTransition(async () => {
+                        attempt(startTransition, onNotify, async () => {
                           await updateBookingStatusAction(b.id, "cancelled");
                           router.refresh();
                         })
@@ -292,11 +309,11 @@ export function BookingsQueuePanel({
 // ------------------------------------------------------------------
 export function RatesPoliciesPanel({
   center,
-  rateRules,
+  stations,
   onNotify,
 }: {
   center: any;
-  rateRules: any[];
+  stations: any[];
   onNotify: (t: "ok" | "err", m: string) => void;
 }) {
   const router = useRouter();
@@ -313,32 +330,9 @@ export function RatesPoliciesPanel({
     managerPin: "",
   });
 
-  const [ruleForm, setRuleForm] = useState({
-    stationType: "PS5",
-    halfHourInr: 140,
-    hourlyInr: 240,
-    extraControllerInr: 50,
-    perPlayerPricing: false,
-  });
-
-  // Live 65-minute sample preview calculation (matches computeDurationChargePaise!)
-  const computeSample65 = () => {
-    const hr = ruleForm.hourlyInr * 100;
-    const half = ruleForm.halfHourInr * 100;
-    const graceSec = policy.graceMinutes * 60;
-    const sec = 65 * 60;
-    if (policy.billingRule === "pro_rata") {
-      const adj = Math.max(60, sec - Math.min(graceSec, 300));
-      const rem = adj % 3600;
-      return hr + (rem <= 1800 ? Math.round((rem / 1800) * half) : Math.round((rem / 3600) * hr));
-    }
-    const rem = sec % 3600;
-    if (rem <= graceSec) return hr;
-    if (rem <= 1800 + graceSec) return hr + half;
-    return hr * 2;
-  };
-
-  const sample65Paise = computeSample65();
+  // Busy hours and weekends either cost the list price, or a percentage more.
+  const [costsMore, setCostsMore] = useState(policy.peakMultiplierPct > 100 || policy.weekendMultiplierPct > 100);
+  const example = stations[0];
 
   return (
     <div className="mg-grid">
@@ -361,12 +355,22 @@ export function RatesPoliciesPanel({
           <Field label="Free extra minutes">
             <input type="number" min={0} max={20} value={policy.graceMinutes} onChange={(e) => setPolicy({ ...policy, graceMinutes: Number(e.target.value) || 0 })} />
           </Field>
+          <Field label="Busy hours and weekends" wide>
+            <select value={costsMore ? "more" : "same"} onChange={(e) => setCostsMore(e.target.value === "more")}>
+              <option value="same">Same as the price list</option>
+              <option value="more">Charge more</option>
+            </select>
+          </Field>
+          {costsMore && (
+          <>
           <Field label="Busy hours price %">
             <input type="number" min={100} max={250} value={policy.peakMultiplierPct} onChange={(e) => setPolicy({ ...policy, peakMultiplierPct: Number(e.target.value) || 100 })} />
           </Field>
           <Field label="Weekend price %">
             <input type="number" min={100} max={250} value={policy.weekendMultiplierPct} onChange={(e) => setPolicy({ ...policy, weekendMultiplierPct: Number(e.target.value) || 100 })} />
           </Field>
+          </>
+          )}
           <Field label="Manager PIN">
             <input type="password" placeholder="4 or more digits" value={policy.managerPin} onChange={(e) => setPolicy({ ...policy, managerPin: e.target.value })} />
           </Field>
@@ -380,6 +384,7 @@ export function RatesPoliciesPanel({
                 await saveRateConfigAction({
                   venuePolicy: {
                     ...policy,
+                    ...(costsMore ? {} : { peakMultiplierPct: 100, weekendMultiplierPct: 100 }),
                     extraControllerRatePaise: Math.round(policy.extraControllerRateInr * 100),
                   },
                 });
@@ -396,65 +401,15 @@ export function RatesPoliciesPanel({
         </div>
       </Card>
 
-      <section className="mg-card mg-5 mg-example">
-        <p>1 hour 5 minutes of {ruleForm.stationType} costs</p>
-        <b>{rs(sample65Paise)}</b>
-        <span>
-          ₹{ruleForm.halfHourInr} for 30 min · ₹{ruleForm.hourlyInr} for 1 hour · {policy.graceMinutes} free minutes
-        </span>
-      </section>
-
-      <Card title="Price by game" hint="One price for every station of the same game." className="mg-12">
-        <div className="mg-form is-row">
-          <Field label="Game">
-            <input value={ruleForm.stationType} onChange={(e) => setRuleForm({ ...ruleForm, stationType: e.target.value })} />
-          </Field>
-          <Field label="30 min ₹">
-            <input type="number" value={ruleForm.halfHourInr} onChange={(e) => setRuleForm({ ...ruleForm, halfHourInr: Number(e.target.value) || 0 })} />
-          </Field>
-          <Field label="1 hour ₹">
-            <input type="number" value={ruleForm.hourlyInr} onChange={(e) => setRuleForm({ ...ruleForm, hourlyInr: Number(e.target.value) || 0 })} />
-          </Field>
-          <Field label="Extra controller ₹">
-            <input type="number" value={ruleForm.extraControllerInr} onChange={(e) => setRuleForm({ ...ruleForm, extraControllerInr: Number(e.target.value) || 0 })} />
-          </Field>
-          <button
-            type="button"
-            className="mg-btn is-main"
-            disabled={isPending}
-            onClick={() =>
-                startTransition(async () => {
-                  try {
-                    await saveRateConfigAction({
-                      stationType: ruleForm.stationType,
-                      halfHourRatePaise: Math.round(ruleForm.halfHourInr * 100),
-                      hourlyRatePaise: Math.round(ruleForm.hourlyInr * 100),
-                      extraControllerPaise: Math.round(ruleForm.extraControllerInr * 100),
-                      perPlayerPricing: ruleForm.perPlayerPricing,
-                      graceMinutes: policy.graceMinutes,
-                      roundingMode: policy.billingRule,
-                    });
-                    onNotify("ok", `Saved ${ruleForm.stationType} rate rule.`);
-                    router.refresh();
-                  } catch (err: any) {
-                    onNotify("err", err?.message || "Failed to save rule.");
-                  }
-                })
-              }
-          >
-            Save price
-          </button>
-        </div>
-        {rateRules.length > 0 && (
-          <div className="mg-tags">
-            {rateRules.map((r) => (
-              <span key={r.id}>
-                <b>{r.stationType}</b> {rs(r.halfHourRatePaise)} / 30 min · {rs(r.hourlyRatePaise)} / hour
-              </span>
-            ))}
-          </div>
-        )}
-      </Card>
+      {example && (
+        <section className="mg-card mg-5 mg-example">
+          <p>1 hour 5 minutes on {example.name} costs</p>
+          <b>{rs(quotePaise({ ...example, playerPriceTable: null }, { ...center, ...policy, peakMultiplierPct: 100, weekendMultiplierPct: 100, taxRatePercent: 0 }, { minutes: 65, players: 1, extraControllers: 0, at: 0 }))}</b>
+          <span>
+            ₹{example.halfHourRateInr} for 30 min · ₹{example.hourlyRateInr} for 1 hour · {policy.graceMinutes} free minutes
+          </span>
+        </section>
+      )}
     </div>
   );
 }
@@ -625,7 +580,7 @@ export function PlayersPassesPanel({
                   className="mg-btn"
                   disabled={isPending}
                   onClick={() =>
-                    startTransition(async () => {
+                    attempt(startTransition, onNotify, async () => {
                       await redeemPassUnitAction(p.id, 1);
                       onNotify("ok", `Redeemed 1 unit from ${p.name}.`);
                       router.refresh();
@@ -665,6 +620,34 @@ export function InventoryPanel({
   });
 
   const lowStock = products.filter((p) => p.stockQty <= p.lowStockThreshold);
+
+  // The item being edited, as typed. `was` is the stock on screen when editing began.
+  const [edit, setEdit] = useState<{ id: string; sku: string | null; name: string; category: string; price: string; stock: string; low: string; was: number } | null>(null);
+  const startEdit = (p: any) =>
+    setEdit({ id: p.id, sku: p.sku ?? null, name: p.name, category: p.category, price: String(p.pricePaise / 100), stock: String(p.stockQty), low: String(p.lowStockThreshold), was: p.stockQty });
+  const saveEdit = () => {
+    if (!edit) return;
+    startTransition(async () => {
+      try {
+        await createOrUpdateProductAction({
+          id: edit.id,
+          sku: edit.sku,
+          name: edit.name.trim(),
+          category: edit.category,
+          pricePaise: Math.round(Number(edit.price) * 100),
+          lowStockThreshold: Number(edit.low),
+        });
+        // Only the difference is sent, so a sale made meanwhile is not lost.
+        const change = Number(edit.stock) - edit.was;
+        if (change !== 0) await adjustProductStockAction(edit.id, { movementType: "adjustment", qty: change, reason: "Count corrected" });
+        setEdit(null);
+        onNotify("ok", `${edit.name.trim()} updated.`);
+        router.refresh();
+      } catch (err: any) {
+        onNotify("err", err?.message || "The item was not saved. Please try again.");
+      }
+    });
+  };
 
   return (
     <div>
@@ -721,7 +704,44 @@ export function InventoryPanel({
       </Card>
 
       <ul className="mg-tiles">
-        {products.map((p) => (
+        {products.map((p) => edit && edit.id === p.id ? (
+          <li key={p.id} className="mg-editing">
+            <form
+              className="mg-form"
+              aria-label={`Edit ${p.name}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveEdit();
+              }}
+              onKeyDown={(e) => e.key === "Escape" && setEdit(null)}
+            >
+              <Field label="Name" wide>
+                <input required autoFocus value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+              </Field>
+              <Field label="Kind">
+                <select value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })}>
+                  <option value="drink">Drink</option>
+                  <option value="snack">Snack</option>
+                  <option value="accessory">Accessory</option>
+                  {edit.category === "pass" && <option value="pass">Pass</option>}
+                </select>
+              </Field>
+              <Field label="Price ₹">
+                <input type="number" required min={1} step="0.01" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} />
+              </Field>
+              <Field label="How many left">
+                <input type="number" required min={0} step={1} value={edit.stock} onChange={(e) => setEdit({ ...edit, stock: e.target.value })} />
+              </Field>
+              <Field label="Warn me at">
+                <input type="number" required min={1} step={1} value={edit.low} onChange={(e) => setEdit({ ...edit, low: e.target.value })} />
+              </Field>
+              <div className="mg-acts">
+                <button type="submit" className="mg-btn is-main" disabled={isPending}>{isPending ? "Saving" : "Save"}</button>
+                <button type="button" className="mg-btn" disabled={isPending} onClick={() => setEdit(null)}>Cancel</button>
+              </div>
+            </form>
+          </li>
+        ) : (
           <li key={p.id} data-low={p.stockQty <= p.lowStockThreshold ? "" : undefined}>
             <div className="mg-tile-top">
               <div>
@@ -741,12 +761,13 @@ export function InventoryPanel({
                 className="mg-btn is-good"
                 disabled={isPending}
                 onClick={() =>
-                  startTransition(async () => {
+                  attempt(startTransition, onNotify, async () => {
                     await adjustProductStockAction(p.id, {
                       movementType: "receipt",
                       qty: 10,
                       reason: "Stock receipt +10",
                     });
+                    onNotify("ok", `10 ${p.name} added.`);
                     router.refresh();
                   })
                 }
@@ -758,17 +779,21 @@ export function InventoryPanel({
                 className="mg-btn"
                 disabled={isPending || p.stockQty <= 0}
                 onClick={() =>
-                  startTransition(async () => {
+                  attempt(startTransition, onNotify, async () => {
                     await adjustProductStockAction(p.id, {
                       movementType: "damaged",
                       qty: 1,
                       reason: "Damaged write-off",
                     });
+                    onNotify("ok", `1 damaged ${p.name} taken off.`);
                     router.refresh();
                   })
                 }
               >
                 1 damaged
+              </button>
+              <button type="button" className="mg-btn" disabled={isPending} aria-label={`Edit ${p.name}`} onClick={() => startEdit(p)}>
+                Edit
               </button>
             </div>
           </li>
@@ -884,7 +909,7 @@ export function EquipmentPanel({
                     className="mg-btn is-good"
                     disabled={isPending}
                     onClick={() =>
-                      startTransition(async () => {
+                      attempt(startTransition, onNotify, async () => {
                         await resolveEquipmentIssueAction(iss.id, {
                           repairNotes: "Repaired & verified at counter",
                           restoreStationToReady: true,
@@ -935,10 +960,10 @@ export function EquipmentPanel({
 function DailyDrawer() {
   const [data,setData] = useState<any>(null);
   const [busy,run] = useTransition();
-  return <Card title="Today’s reconciliation · India">
+  return <Card title="Today’s cash check" hint="Compares today’s cash with the drawer." className="mg-gap">
     <button className="mg-btn" disabled={busy} onClick={()=>run(async()=>{
       try {setData(await readDrawerAction());} catch {setData({error:true});}
-    })}>{busy ? "Loading…" : "Refresh daily totals"}</button>
+    })}>{busy ? "Loading…" : "Show today’s totals"}</button>
     {data?.error && <p role="alert">Reconnect to check cash totals.</p>}
     {data?.daily && <div className="space-y-2 py-3 text-sm">
       <p>Cash less refunds ₹{(data.daily.netCash/100).toFixed(2)} · Drawer movements ₹{(data.daily.movements/100).toFixed(2)} · Closed shift difference ₹{(data.daily.variance/100).toFixed(2)}</p>
@@ -978,7 +1003,7 @@ export function ShiftsCashPanel({
               className="mg-btn is-main"
               disabled={isPending}
               onClick={() =>
-                startTransition(async () => {
+                attempt(startTransition, onNotify, async () => {
                   if (!floatInr || Number(floatInr)<0 || !window.confirm("Open drawer with ₹" + floatInr + "?")) return;
                   await openShiftAction({ startingCashPaise: Math.round(Number(floatInr) * 100) });
                   onNotify("ok", "Shift opened.");
@@ -1000,7 +1025,7 @@ export function ShiftsCashPanel({
 
   return (
     <div>
-      <PageHead title="Cash drawer" hint={`Shift open: ${openShift.cashierName}`} />
+      <PageHead title="Cash drawer" hint={`Shift open, started by ${openShift.cashierName}`} />
       <DailyDrawer />
       <div className="mg-stats is-big">
         <Stat label="Cash that should be in the drawer" value={rs(expectedPaise)} tone="good" />
@@ -1025,7 +1050,7 @@ export function ShiftsCashPanel({
               className="mg-btn is-main"
               disabled={isPending || !(movForm.amountInr > 0)}
               onClick={() =>
-                startTransition(async () => {
+                attempt(startTransition, onNotify, async () => {
                   await recordCashMovementAction(openShift.id, {
                     type: movForm.type,
                     amountPaise: Math.round(movForm.amountInr * 100),
@@ -1066,17 +1091,17 @@ export function ShiftsCashPanel({
               className="mg-btn is-main"
               disabled={isPending || !countedInr}
               onClick={() =>
-                startTransition(async () => {
+                attempt(startTransition, onNotify, async () => {
                   const diff = Math.round(Number(countedInr)*100) - expectedPaise;
-                  if (diff && !handoverNotes.trim()) return onNotify("err","Explain the drawer difference before closing.");
-                  if (!window.confirm("Close shift with a difference of ₹" + (diff/100).toFixed(2) + "?")) return;
+                  if (diff && !handoverNotes.trim()) return onNotify("err","The cash does not match. Write the reason in the note first.");
+                  if (!window.confirm(diff ? `The drawer is ${rs(Math.abs(diff))} ${diff < 0 ? "short" : "over"}. End the shift?` : "The cash matches. End the shift?")) return;
                   const res = await closeShiftWithCountAction(openShift.id, {
                     countedCashPaise: Math.round((Number(countedInr) || 0) * 100),
                     handoverNotes,
                   });
                   onNotify(
                     "ok",
-                    `Shift closed. Variance: ${rs(res.closed.cashDiffPaise || 0)}. Handed over ${res.runningSessionsHandedOver} live sessions.`
+                    `Shift ended.${res.runningSessionsHandedOver ? ` ${res.runningSessionsHandedOver} still playing.` : ""}`
                   );
                   router.refresh();
                 })
@@ -1198,7 +1223,7 @@ export function ReportsMorePanel({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              startTransition(async () => {
+              attempt(startTransition, onNotify, async () => {
                 await createTournamentAction({
                   name: tForm.name,
                   gameTitle: tForm.gameTitle,
@@ -1245,7 +1270,7 @@ export function ReportsMorePanel({
                     type="button"
                     className="mg-btn"
                     onClick={() =>
-                      startTransition(async () => {
+                      attempt(startTransition, onNotify, async () => {
                         await registerTournamentEntryAction(t.id, {
                           playerName: regForm[t.id] || "Player",
                           paid: true,

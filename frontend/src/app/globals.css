@@ -1109,18 +1109,18 @@ body:has(.lx) { overflow-x: clip; overflow-y: visible; }
 .lx .mg-stat span { display: block; font-size: 12.5px; color: var(--lx-mute); }
 .lx .mg-stat b { display: block; margin-top: 4px; font: 800 30px/1.1 var(--lx-display), sans-serif; font-variant-numeric: tabular-nums; color: var(--lx-ink); }
 .lx .mg-stat[data-tone="good"] b { color: #d2f55a; }
-.lx .mg-stat[data-tone="warn"] b { color: #c8f031; }
+.lx .mg-stat[data-tone="warn"] b { color: #ff8a7a; }
 .lx .mg-stat[data-tone="bad"] b { color: #ff8d7a; }
 .lx .mg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .lx .mg-tiles li { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 16px; border-radius: 18px; background: #161616; border: 1px solid var(--lx-line); }
-.lx .mg-tiles li[data-low] { border-color: #c8f031; }
+.lx .mg-tiles li[data-low] { border-color: #ff8a7a; }
 .lx .mg-tiles li[data-off] { border-style: dashed; }
 .lx .mg-tile-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .lx .mg-tile-top > div { min-width: 0; }
 .lx .mg-tile-top span { text-transform: capitalize; }
 .lx .mg-tile-top strong { flex: 0 0 auto; text-align: right; font: 800 28px/1 var(--lx-display), sans-serif; font-variant-numeric: tabular-nums; color: var(--lx-ink); }
 .lx .mg-tile-top strong small { display: block; margin-top: 4px; font: 500 11.5px var(--lx-body), sans-serif; color: var(--lx-mute); }
-.lx .mg-tiles li[data-low] strong { color: #c8f031; }
+.lx .mg-tiles li[data-low] strong { color: #ff8a7a; }
 .lx .mg-tiles .mg-btn { min-height: 42px; flex: 1; padding: 0 12px; }
 .lx .mg-group { margin-bottom: 8px; }
 .lx .mg-group h2 { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font: 800 24px var(--lx-display), sans-serif; color: var(--game); }
@@ -1757,3 +1757,4 @@ body:has(.lx) { overflow-x: clip; overflow-y: visible; }
 
 
 @container (max-width: 100px) and (min-height: 100px) { .lx .lx-card-bottom { flex-wrap: wrap; } }
+

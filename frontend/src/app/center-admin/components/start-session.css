@@ -95,3 +95,5 @@
 }
 @keyframes ss-in { from { opacity: 0; transform: translateY(14px); } }
 @media (prefers-reduced-motion: reduce) { .ss, .ss * { animation: none !important; transition: none !important; } }
+.ss-pick.is-priced { display: grid; align-content: center; justify-items: center; gap: 2px; min-height: 58px; line-height: 1.15; }
+.ss-pick.is-priced small { font-size: 12px; font-weight: 600; color: inherit; }

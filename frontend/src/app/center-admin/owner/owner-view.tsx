@@ -10,7 +10,7 @@ import {
   createStaffAction,
   switchBranchCenterAction,
   updateStaffAction,
-} from "../actions";
+} from "../client-actions";
 
 export interface OwnerOverviewData {
   admin: {
@@ -58,9 +58,9 @@ export interface OwnerOverviewData {
   }[];
 }
 
-export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
+export function OwnerDashboardView({ data, startTab = "centers" }: { data: OwnerOverviewData; startTab?: "centers" | "staff" }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"centers" | "staff">("centers");
+  const [tab, setTab] = useState<"centers" | "staff">(startTab);
   const [isPending, startTransition] = useTransition();
   const [enteringId, setEnteringId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -321,17 +321,6 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          {toast && (
-            <span
-              className={`hidden md:inline-block text-xs px-3 py-1 rounded-full border font-medium ${
-                toast.type === "ok"
-                  ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                  : "bg-red-500/10 text-red-400 border-red-500/30"
-              }`}
-            >
-              {toast.text}
-            </span>
-          )}
           <form action={centerSignOut}>
             <button
               type="submit"
@@ -344,18 +333,17 @@ export function OwnerDashboardView({ data }: { data: OwnerOverviewData }) {
       </header>
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-5 sm:px-8 py-6 space-y-6">
+        {/* Above every popup, so a form's message is never hidden behind it */}
         {toast && (
           <div
-            className={`md:hidden text-xs px-3.5 py-2 rounded-xl border font-medium ${
-              toast.type === "ok"
-                ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/30"
-                : "bg-red-500/10 text-red-400 border-red-500/30"
+            role={toast.type === "ok" ? "status" : "alert"}
+            className={`fixed bottom-6 left-1/2 z-[60] w-max max-w-[92vw] -translate-x-1/2 rounded-2xl px-5 py-3 text-sm font-semibold shadow-2xl ${
+              toast.type === "ok" ? "bg-white text-black" : "bg-[#ff6a5c] text-black"
             }`}
           >
             {toast.text}
           </div>
         )}
-
         {/* Owner KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
           <div className="rounded-2xl bg-[#171717] border border-zinc-800 p-4">

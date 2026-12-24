@@ -487,3 +487,93 @@ font-family:var(--body);color:var(--ink);-webkit-font-smoothing:antialiased}
 
 /* A tip, not a button: plain text so lime stays for things you can press. */
 .lf .tap-hint { background: none; color: var(--dim); padding: 0; font-weight: 500; }
+
+/* Which stations are in play, at a glance: a playing station has a solid lime name plate and a lime
+   edge, time up is solid red, paused is solid white, and a free one is dark and quiet. */
+.lf .plan .tile.run .deco { box-shadow: 0 0 0 2px #c8f031, 0 0 40px -4px rgba(200, 240, 49, 0.55), 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile.run .bd { background: #c8f031; border-color: #c8f031; }
+.lf .plan .tile.run .tn, .lf .plan .tile.run .tt, .lf .plan .tile.run .ta { color: #141a00; }
+.lf .plan .tile.over .deco { box-shadow: 0 0 0 2px #ff6a5c, 0 0 40px -4px rgba(255, 106, 92, 0.6), 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile.over .bd { background: #ff6a5c; border-color: #ff6a5c; animation: lf-call 1.6s ease-in-out infinite; }
+.lf .plan .tile.over .tn, .lf .plan .tile.over .tt, .lf .plan .tile.over .ta { color: #1c0400; }
+.lf .plan .tile.paused .deco { box-shadow: 0 0 0 2px #e5e5e5, 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile.paused .bd { background: #e5e5e5; border-color: #e5e5e5; }
+.lf .plan .tile.paused .tn, .lf .plan .tile.paused .tt, .lf .plan .tile.paused .ta { color: #111; }
+.lf .plan .tile.free .deco { filter: brightness(0.62) saturate(0.7); }
+.lf .plan .tile.free .bd { border-color: rgba(229, 229, 229, 0.22); }
+.lf .plan .tile.free .tt { color: #d6d6d6; }
+
+.lf .pc.run { background: rgba(200, 240, 49, 0.14); border-color: #c8f031; }
+.lf .pc.run .pc-t { color: #c8f031; }
+.lf .pc.run .pc-n { color: #fff; }
+.lf .pc.over { background: rgba(255, 106, 92, 0.16); border-color: #ff6a5c; }
+.lf .pc.over .pc-t { color: #ff8a7e; }
+.lf .pc.paused { background: rgba(255, 255, 255, 0.1); border-color: #e5e5e5; }
+.lf .pc.paused .pc-t { color: #fff; }
+.lf .pc.free { border-color: rgba(255, 255, 255, 0.1); }
+.lf .pc.free .pc-art { filter: brightness(0.62) saturate(0.7); }
+.lf .pc.free .pc-t { color: #c4c4c4; }
+.lf .ph-state.run { background: #c8f031; color: #141a00; }
+.lf .ph-state.free { color: #d6d6d6; }
+
+@keyframes lf-call { 50% { box-shadow: 0 0 0 6px rgba(255, 106, 92, 0.28); } }
+@media (prefers-reduced-motion: reduce) { .lf .plan .tile.over .bd { animation: none; } }
+.lf .plan .tile[class*=" b-"].run:not(.over) .deco { box-shadow: 0 0 0 2px #c8f031, 0 0 40px -4px rgba(200, 240, 49, 0.55), 0 14px 24px -12px rgba(0, 0, 0, 0.85); }
+.lf .plan .tile[class*=" b-"].run:not(.over) .bd { border-color: #c8f031; }
+
+/* Phone: the snooker or pool table picture */
+.lf .mt { position: absolute; inset: 4% 8%; border-radius: 8px; border: 6px solid #6b3f1d; background: radial-gradient(circle at 50% 40%, #2a9a63, #17603d); box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.55); }
+.lf .mt.blue { background: radial-gradient(circle at 50% 40%, #2b8fd0, #15568a); }
+.lf .mt i { position: absolute; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset -2px -2px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.5); }
+.lf .mt .b1 { right: 22%; top: 30%; background: #e8483c; }
+.lf .mt .b2 { right: 28%; top: 46%; background: #ffcf3d; }
+.lf .mt .b3 { right: 18%; top: 54%; background: #1b1b1b; }
+.lf .mt .cb { left: 20%; top: 46%; background: #f5f1e6; }
+.lf .run .mt .cb { animation: lf-cue 2.6s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .lf .run .mt .cb { animation: none; } }
+
+/* The whole floor in one view: a short header, and the map centred in the space that is left */
+.lf-desk .lf .ui { padding: 16px 18px; }
+.lf-desk .lf .ui-top { align-items: center; justify-content: flex-start; gap: 10px 20px; margin-bottom: 10px; }
+.lf-desk .lf .ui-top .pills { margin: 0; }
+.lf-desk .lf .ui-top .feed { margin: 0; min-width: 0; flex: 0 1 auto; }
+.lf-desk .lf .ui-top .ui-collect { margin-left: auto; flex: none; }
+.lf .plan { margin: 0 auto; }
+/* a name plate is always wide enough for its text, even on a narrow station such as a bowling lane */
+.lf .plan .tile .bd { width: max-content; max-width: none; }
+/* The picture keeps the top of the card and the name plate sits below it, so a running timer never
+   covers the game. Text is sized by the card itself. */
+.lf .plan .tile { container-type: size; }
+.lf .plan .tile .bd, .lf .plan .tile.k-pod .bd, .lf .plan .tile.k-pc .bd, .lf .plan .tile.k-snk .bd {
+  left: 4%; right: 4%; top: auto; bottom: 4%; width: auto; min-width: 0; max-width: none; height: 40%; transform: none;
+  padding: 0 3cqw; border-radius: 10px; display: flex; flex-direction: column; justify-content: center;
+}
+.lf .plan .tile .tn { display: block; font-size: clamp(0.66rem, min(9cqw, 11cqh), 1rem); line-height: 1.1; overflow: hidden; text-overflow: ellipsis; }
+.lf .plan .tile .tn svg { display: inline-block; vertical-align: -0.12em; margin-right: 0.3em; width: 1em; height: 1em; }
+.lf .plan .tile .tt, .lf .plan .tile.k-pod .tt, .lf .plan .tile.k-pc .tt { font-size: min(16.5cqw, 21cqh); font-weight: 700; line-height: 1.08; white-space: nowrap; }
+.lf .plan .tile .ta { display: none; }
+.lf .plan .tile .mx { top: 1%; height: 55%; }
+.lf .plan .tile .gs, .lf .plan .tile.k-pc .gs { top: 5%; height: 49%; }
+.lf .plan .tile .ball { width: 8cqh; height: 8cqh; }
+.lf .plan .tile .ball.c { top: 28%; }
+.lf .plan .tile .ball.r1 { top: 17%; }
+.lf .plan .tile .ball.r2, .lf .plan .tile .ball.r3 { top: 33%; }
+.lf .plan .tile .ball.r4 { top: 25%; }
+.lf .plan .tile .pp { display: none; }
+/* a free station is quiet, but you can still see what it is */
+.lf .plan .tile.free .deco { filter: brightness(0.85) saturate(0.85); }
+.lf .plan .tile.free .mx > svg { filter: saturate(0.75) brightness(0.95); }
+/* the amount needs a card with room for a third line */
+@container (min-height: 170px) { .lf .plan .tile .bd .ta { display: block; font-size: clamp(0.66rem, min(8cqw, 9cqh), 0.85rem); line-height: 1.15; overflow: hidden; text-overflow: ellipsis; } }
+/* short laptop screens: the sidebar already shows the counts and the money to collect */
+@media (max-height: 780px) { .lf-desk .lf .ui-top { display: none; } .lf-desk .lf .ui { padding: 12px 14px; } }
+
+
+.lf .phv .ph-more { display: block; width: 100%; min-height: 32px; margin-top: 8px; border: 0; background: none; color: #d2d2d2; font: 600 10.5px var(--body, inherit); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* While playing, the sheet also carries the snacks: a smaller picture keeps Pause and Stop in sight */
+.lf .phv .ph-sheet:has(.snk) .sh-scr { aspect-ratio: 16 / 4; margin: 4px 0; }
+.lf .phv .ph-sheet:has(.snk) .ring { width: 64px; height: 64px; }
+.lf .phv .ph-sheet:has(.snk) .ring .num { font-size: 0.6rem; }
+.lf .phv .ph-sheet:has(.snk) .ph-btns { margin-top: 8px; }
+.lf .phv .ph-sheet:has(.snk) .ph-btn { height: 40px; }
+.lf .phv .ph-sheet:has(.snk) .ph-more { margin-top: 4px; }

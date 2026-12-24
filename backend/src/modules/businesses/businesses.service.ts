@@ -121,6 +121,9 @@ export class BusinessesService {
           currency: 'INR',
           billingRule,
           taxRatePercent,
+          // List price at all hours until the owner turns on busy-hour prices.
+          peakMultiplierPct: 100,
+          weekendMultiplierPct: 100,
           status: 'active',
           openShift: true,
           stationCount: 0,
@@ -203,7 +206,7 @@ export class BusinessesService {
     const org = principal.venue.organization;
     const sub = org.subscription;
 
-    const [venues, staffMembers, activeSessions, paidSlips] = await Promise.all([
+    const [venues, staffMembers, activeSessions, payments] = await Promise.all([
       this.prisma.venue.findMany({
         where: { orgId: principal.orgId },
         orderBy: { createdAt: 'asc' },
@@ -236,18 +239,20 @@ export class BusinessesService {
         },
         _count: { _all: true },
       }),
-      this.prisma.billingSlip.groupBy({
-        by: ['venueId'],
-        where: {
-          venue: { orgId: principal.orgId },
-          paymentStatus: 'paid',
-        },
-        _sum: { totalInr: true },
+      // Money received minus refunds, part payments included: the same count as the Dashboard.
+      this.prisma.counterPayment.groupBy({
+        by: ['venueId', 'isRefund'],
+        where: { venue: { orgId: principal.orgId } },
+        _sum: { amountPaise: true },
       }),
     ]);
 
     const activeByVenue = new Map(activeSessions.map((a) => [a.venueId, a._count._all]));
-    const revByVenue = new Map(paidSlips.map((r) => [r.venueId, r._sum.totalInr ?? 0]));
+    const revByVenue = new Map<string, number>();
+    for (const p of payments) {
+      const inr = ((p.isRefund ? -1 : 1) * (p._sum.amountPaise ?? 0)) / 100;
+      revByVenue.set(p.venueId, (revByVenue.get(p.venueId) ?? 0) + inr);
+    }
 
     return {
       admin: {

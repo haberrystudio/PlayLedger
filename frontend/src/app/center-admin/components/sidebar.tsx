@@ -15,6 +15,8 @@ interface CenterSidebarProps {
   todayInr: number;
   unpaidCount: number;
   unpaidInr: number;
+  /** A cashier's login: fewer screens and no takings. */
+  staff?: boolean;
 }
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -62,6 +64,9 @@ const MORE: Item[] = [
   { id: "Reports & More", label: "Reports", icon: "reports" },
 ];
 
+/** Screens a cashier's login can use. Money totals, prices, stock and settings are for managers. */
+const STAFF = ["Live Floor", "Billing", "Session Log", "Players & Passes", "Bookings & Queue", "Equipment", "Shifts & Cash", "Expenses"];
+
 const ALL: (Item & { phone?: boolean })[] = [...MAIN.flat(), ...MORE];
 
 /** The name a person sees for a screen, so the top bar and the menu always agree. */
@@ -89,11 +94,12 @@ function summary(lights: StationLight[]) {
   return parts.filter(([n], i) => n > 0 || i < 2).map(([n, word]) => ({ n, word }));
 }
 
-export function CenterSidebar({ activeNav, onNavSelect, centerName, lights, todayInr, unpaidCount, unpaidInr }: CenterSidebarProps) {
+export function CenterSidebar({ activeNav, onNavSelect, centerName, lights, todayInr, unpaidCount, unpaidInr, staff = false }: CenterSidebarProps) {
   const [open, setOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const nav = useRef<HTMLElement>(null);
   const pill = useRef<HTMLElement>(null);
+  const can = (m: Item) => !staff || STAFF.includes(m.id);
   const inMore = MORE.some((m) => m.id === activeNav);
   const showMore = moreOpen || inMore;
   const onPhoneBar = ALL.some((m) => m.phone && m.id === activeNav);
@@ -147,12 +153,16 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, lights, toda
 
   return (
     <aside className="sb" aria-label={`${centerName} menu`}>
-      <button type="button" className="sb-live sb-wide" onClick={() => go("Live Floor")} aria-label={`${centerName}. ${rupees(todayInr)} today. ${summary(lights).map((p) => `${p.n} ${p.word}`).join(", ")}. Open the floor`}>
+      <button type="button" className="sb-live sb-wide" onClick={() => go("Live Floor")} aria-label={`${centerName}. ${staff ? "" : `${rupees(todayInr)} today. `}${summary(lights).map((p) => `${p.n} ${p.word}`).join(", ")}. Open the floor`}>
         <span className="sb-name">{centerName}</span>
-        <span className="sb-money">
-          <CountUp value={todayInr} format={rupees} />
-        </span>
-        <span className="sb-today">received today</span>
+        {!staff && (
+          <>
+            <span className="sb-money">
+              <CountUp value={todayInr} format={rupees} />
+            </span>
+            <span className="sb-today">received today</span>
+          </>
+        )}
         <span className="sb-lights" data-many={lights.length > 24}>
           {lights.map((l) => (
             <i key={l.id} data-state={l.state} title={`${l.name}: ${l.word}`} />
@@ -169,14 +179,14 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, lights, toda
 
       <nav ref={nav}>
         <i ref={pill} className="sb-pill" aria-hidden="true" />
-        {MAIN[0].map((m) => item(m))}
+        {MAIN[0].filter(can).map((m) => item(m))}
         <hr className="sb-wide" />
-        {MAIN[1].map((m) => item(m))}
+        {MAIN[1].filter(can).map((m) => item(m))}
         <button type="button" className="sb-item sb-wide" onClick={() => setMoreOpen((v) => !v)} aria-expanded={showMore}>
           <Icon name="more" />
           <span>More</span>
         </button>
-        {showMore && MORE.map((m) => item(m, "sb-sub"))}
+        {showMore && MORE.filter(can).map((m) => item(m, "sb-sub"))}
         <button type="button" onClick={() => setOpen((v) => !v)} className="sb-item sb-narrow" data-active={!onPhoneBar} aria-expanded={open}>
           <Icon name="more" />
           <span>{onPhoneBar ? "More" : navLabel(activeNav).split(" ")[0]}</span>
@@ -187,7 +197,7 @@ export function CenterSidebar({ activeNav, onNavSelect, centerName, lights, toda
         <>
           <button type="button" className="sb-scrim" aria-label="Close menu" onClick={() => setOpen(false)} />
           <div className="sb-sheet">
-            {ALL.filter((m) => !m.phone).map((m) => (
+            {ALL.filter((m) => !m.phone && can(m)).map((m) => (
               <button key={m.id} type="button" onClick={() => go(m.id)} aria-current={activeNav === m.id ? "page" : undefined}>
                 <Icon name={m.icon} />
                 {m.label}

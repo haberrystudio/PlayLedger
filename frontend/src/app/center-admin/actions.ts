@@ -65,10 +65,11 @@ import {
   verifyPurchasePayment,
   verifyRegisterOtp,
 } from "@/services";
+import { reply } from "./reply";
 
 async function requireCenterToken() {
   const token = (await cookies()).get(centerSessionCookie)?.value;
-  if (!token) throw new Error("Unauthorized");
+  if (!token) throw new Error("You are signed out. Please sign in again.");
   return token;
 }
 
@@ -231,7 +232,7 @@ export async function recordPurchaseFailureAction(data: {
   }
 }
 
-export async function createBranchCenterAction(data: {
+export const createBranchCenterAction = reply(async function createBranchCenterAction(data: {
   name: string;
   country?: string;
   state?: string;
@@ -250,17 +251,17 @@ export async function createBranchCenterAction(data: {
   revalidatePath("/center-admin");
   revalidatePath("/center-admin/owner");
   return res;
-}
+});
 
-export async function switchBranchCenterAction(venueId: string) {
+export const switchBranchCenterAction = reply(async function switchBranchCenterAction(venueId: string) {
   const token = await requireCenterToken();
   const res = await switchBranchCenter(token, venueId);
   revalidatePath("/center-admin");
   revalidatePath("/center-admin/owner");
   return res;
-}
+});
 
-export async function createStaffAction(data: {
+export const createStaffAction = reply(async function createStaffAction(data: {
   venueId: string;
   name: string;
   email: string;
@@ -271,9 +272,9 @@ export async function createStaffAction(data: {
   const res = await createStaff(token, data);
   revalidatePath("/center-admin/owner");
   return res;
-}
+});
 
-export async function updateStaffAction(
+export const updateStaffAction = reply(async function updateStaffAction(
   staffId: string,
   data: {
     enabled?: boolean;
@@ -287,7 +288,7 @@ export async function updateStaffAction(
   const res = await updateStaff(token, staffId, data);
   revalidatePath("/center-admin/owner");
   return res;
-}
+});
 
 export async function requestForgotPasswordOtpAction(data: { email: string }) {
   try {
@@ -386,13 +387,13 @@ export async function centerSignOut() {
   redirect("/center-admin/login");
 }
 
-export async function updateCenterSettingsAction(data: Record<string, unknown>) {
+export const updateCenterSettingsAction = reply(async function updateCenterSettingsAction(data: Record<string, unknown>) {
   const res = await updateCenterSettings(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createStationAction(data: {
+export const createStationAction = reply(async function createStationAction(data: {
   name: string;
   stationType: string;
   hourlyRateInr: number;
@@ -403,9 +404,9 @@ export async function createStationAction(data: {
   const res = await createStation(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function updateStationAction(
+export const updateStationAction = reply(async function updateStationAction(
   id: string,
   data: {
     name?: string;
@@ -420,15 +421,15 @@ export async function updateStationAction(
   const res = await updateStation(await requireCenterToken(), id, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function deleteStationAction(id: string) {
+export const deleteStationAction = reply(async function deleteStationAction(id: string) {
   const res = await deleteStation(await requireCenterToken(), id);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function startSessionAction(data: {
+export const startSessionAction = reply(async function startSessionAction(data: {
   stationId: string;
   customerName: string;
   customerPhone?: string;
@@ -439,26 +440,27 @@ export async function startSessionAction(data: {
   extraControllers?: number;
   customerId?: string;
   startedMinutesAgo?: number;
+  priceOption?: string;
   advancePayments?: { method: "cash" | "upi"; amountPaise: number }[];
 }, opts?: { quiet?: boolean }) {
   const res = await startSession(await requireCenterToken(), data);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function pauseSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
+export const pauseSessionAction = reply(async function pauseSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
   const res = await pauseSession(await requireCenterToken(), sessionId);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function resumeSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
+export const resumeSessionAction = reply(async function resumeSessionAction(sessionId: string, opts?: { quiet?: boolean }) {
   const res = await resumeSession(await requireCenterToken(), sessionId);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function stopSessionAction(
+export const stopSessionAction = reply(async function stopSessionAction(
   sessionId: string,
   options?: { paymentMethod?: string; markPaid?: boolean; quiet?: boolean },
 ) {
@@ -470,52 +472,52 @@ export async function stopSessionAction(
   );
   if (!quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function settleSlipAction(slipId: string, paymentMethod: string, opts?: { quiet?: boolean }) {
+export const settleSlipAction = reply(async function settleSlipAction(slipId: string, paymentMethod: string, opts?: { quiet?: boolean }) {
   const res = await settleSlip(await requireCenterToken(), slipId, paymentMethod);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function saveFloorPlanAction(payload: Record<string, unknown>) {
+export const saveFloorPlanAction = reply(async function saveFloorPlanAction(payload: Record<string, unknown>) {
   const res = await saveFloorPlan(await requireCenterToken(), payload);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function extendSessionAction(sessionId: string, addMinutes: number, opts?: { quiet?: boolean }) {
+export const extendSessionAction = reply(async function extendSessionAction(sessionId: string, addMinutes: number, opts?: { quiet?: boolean }) {
   const res = await extendSession(await requireCenterToken(), sessionId, addMinutes);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function addSessionExtraAction(
+export const addSessionExtraAction = reply(async function addSessionExtraAction(
   sessionId: string,
-  data: { extraControllersDelta?: number; productId?: string; quantity?: number },
+  data: { extraControllersDelta?: number; productId?: string; removeProductId?: string; quantity?: number },
   opts?: { quiet?: boolean },
 ) {
   const res = await addSessionExtra(await requireCenterToken(), sessionId, data);
   if (!opts?.quiet) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function transferStationAction(
+export const transferStationAction = reply(async function transferStationAction(
   sessionId: string,
   data: { targetStationId: string; previewOnly?: boolean },
 ) {
   const res = await transferStation(await requireCenterToken(), sessionId, data);
   if (!data.previewOnly) revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function saveRateConfigAction(data: Record<string, unknown>) {
+export const saveRateConfigAction = reply(async function saveRateConfigAction(data: Record<string, unknown>) {
   const res = await saveRateConfig(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createShopSaleAction(data: {
+export const createShopSaleAction = reply(async function createShopSaleAction(data: {
   customerName?: string;
   customerId?: string;
   items: Array<{ productId: string; quantity: number }>;
@@ -523,18 +525,18 @@ export async function createShopSaleAction(data: {
   const res = await createShopSale(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createGroupBillAction(data: {
+export const createGroupBillAction = reply(async function createGroupBillAction(data: {
   billIds: string[];
   groupName?: string;
 }) {
   const res = await createGroupBill(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function addBillItemAction(
+export const addBillItemAction = reply(async function addBillItemAction(
   billId: string,
   data: {
     productId?: string;
@@ -547,18 +549,18 @@ export async function addBillItemAction(
   const res = await addBillItem(await requireCenterToken(), billId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function applyBillDiscountAction(
+export const applyBillDiscountAction = reply(async function applyBillDiscountAction(
   billId: string,
   data: { discountPaise: number; reason: string; managerPin?: string },
 ) {
   const res = await applyBillDiscount(await requireCenterToken(), billId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function collectBillPaymentsAction(
+export const collectBillPaymentsAction = reply(async function collectBillPaymentsAction(
   billId: string,
   data: {
     payments: Array<{
@@ -572,9 +574,9 @@ export async function collectBillPaymentsAction(
   const res = await collectBillPayments(await requireCenterToken(), billId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function refundBillPaymentAction(
+export const refundBillPaymentAction = reply(async function refundBillPaymentAction(
   billId: string,
   data: {
     amountPaise: number;
@@ -586,162 +588,162 @@ export async function refundBillPaymentAction(
   const res = await refundBillPayment(await requireCenterToken(), billId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createBookingAction(data: Record<string, unknown>) {
+export const createBookingAction = reply(async function createBookingAction(data: Record<string, unknown>) {
   const res = await createBooking(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function updateBookingStatusAction(bookingId: string, status: string) {
+export const updateBookingStatusAction = reply(async function updateBookingStatusAction(bookingId: string, status: string) {
   const res = await updateBookingStatus(await requireCenterToken(), bookingId, status);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function convertBookingToSessionAction(bookingId: string) {
+export const convertBookingToSessionAction = reply(async function convertBookingToSessionAction(bookingId: string) {
   const res = await convertBookingToSession(await requireCenterToken(), bookingId);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function addToQueueAction(data: Record<string, unknown>) {
+export const addToQueueAction = reply(async function addToQueueAction(data: Record<string, unknown>) {
   const res = await addToQueue(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function seatQueueEntryAction(
+export const seatQueueEntryAction = reply(async function seatQueueEntryAction(
   queueId: string,
   data: { stationId: string; durationMinutes?: number },
 ) {
   const res = await seatQueueEntry(await requireCenterToken(), queueId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createCustomerProfileAction(data: Record<string, unknown>) {
+export const createCustomerProfileAction = reply(async function createCustomerProfileAction(data: Record<string, unknown>) {
   const res = await createCustomerProfile(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function issuePlayerPassAction(data: Record<string, unknown>) {
+export const issuePlayerPassAction = reply(async function issuePlayerPassAction(data: Record<string, unknown>) {
   const res = await issuePlayerPass(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function redeemPassUnitAction(passId: string, units = 1) {
+export const redeemPassUnitAction = reply(async function redeemPassUnitAction(passId: string, units: number = 1) {
   const res = await redeemPassUnit(await requireCenterToken(), passId, units);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function createOrUpdateProductAction(data: Record<string, unknown>) {
+export const createOrUpdateProductAction = reply(async function createOrUpdateProductAction(data: Record<string, unknown>) {
   const res = await createOrUpdateProduct(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function adjustProductStockAction(
+export const adjustProductStockAction = reply(async function adjustProductStockAction(
   productId: string,
   data: { movementType: "receipt" | "damaged" | "adjustment"; qty: number; reason?: string },
 ) {
   const res = await adjustProductStock(await requireCenterToken(), productId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function reportEquipmentIssueAction(data: Record<string, unknown>) {
+export const reportEquipmentIssueAction = reply(async function reportEquipmentIssueAction(data: Record<string, unknown>) {
   const res = await reportEquipmentIssue(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function resolveEquipmentIssueAction(
+export const resolveEquipmentIssueAction = reply(async function resolveEquipmentIssueAction(
   issueId: string,
   data: { repairNotes?: string; restoreStationToReady?: boolean },
 ) {
   const res = await resolveEquipmentIssue(await requireCenterToken(), issueId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function readDrawerAction() {
+export const readDrawerAction = reply(async function readDrawerAction() {
   const {centerAdminRequest,parseJsonOrThrow,authJsonHeaders} = await import("@/services/http/api-client");
   const res = await centerAdminRequest("shifts",{headers:authJsonHeaders(await requireCenterToken())});
   return parseJsonOrThrow(res,"Connect to refresh the daily summary.");
-}
+});
 
-export async function openShiftAction(data: {
+export const openShiftAction = reply(async function openShiftAction(data: {
   startingCashPaise: number;
   handoverNotes?: string;
 }) {
   const res = await openShift(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function recordCashMovementAction(
+export const recordCashMovementAction = reply(async function recordCashMovementAction(
   shiftId: string,
   data: { type: "cash_in" | "cash_out" | "drop"; amountPaise: number; reason: string },
 ) {
   const res = await recordCashMovement(await requireCenterToken(), shiftId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function closeShiftWithCountAction(
+export const closeShiftWithCountAction = reply(async function closeShiftWithCountAction(
   shiftId: string,
   data: { countedCashPaise: number; handoverNotes?: string },
 ) {
   const res = await closeShiftWithCount(await requireCenterToken(), shiftId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function getExpensesAction() {
+export const getExpensesAction = reply(async function getExpensesAction() {
   return fetchExpenses(await requireCenterToken());
-}
+});
 
-export async function createExpenseAction(data: Record<string, unknown>) {
+export const createExpenseAction = reply(async function createExpenseAction(data: Record<string, unknown>) {
   return createExpense(await requireCenterToken(), data);
-}
+});
 
-export async function deleteExpenseAction(id: string) {
+export const deleteExpenseAction = reply(async function deleteExpenseAction(id: string) {
   return deleteExpense(await requireCenterToken(), id);
-}
+});
 
-export async function getReportsSummaryAction(query: {
+export const getReportsSummaryAction = reply(async function getReportsSummaryAction(query: {
   from?: string;
   to?: string;
   venueId?: string;
 }) {
   return fetchReportsSummary(await requireCenterToken(), query);
-}
+});
 
-export async function createTournamentAction(data: Record<string, unknown>) {
+export const createTournamentAction = reply(async function createTournamentAction(data: Record<string, unknown>) {
   const res = await createTournament(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function registerTournamentEntryAction(
+export const registerTournamentEntryAction = reply(async function registerTournamentEntryAction(
   tournamentId: string,
   data: Record<string, unknown>,
 ) {
   const res = await registerTournamentEntry(await requireCenterToken(), tournamentId, data);
   revalidatePath("/center-admin");
   return res;
-}
+});
 
-export async function syncOfflineActionsAction(data: {
+export const syncOfflineActionsAction = reply(async function syncOfflineActionsAction(data: {
   pcId: string;
   actions: Array<{ idempotencyKey: string; actionType: string; payload: Record<string, unknown> }>;
 }) {
   const res = await syncOfflineActions(await requireCenterToken(), data);
   revalidatePath("/center-admin");
   return res;
-}
+});

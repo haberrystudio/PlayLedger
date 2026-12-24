@@ -134,7 +134,7 @@ export function TileDeco(props: { kind: TileKind; scene: string; stationType: st
 export function PhoneArt(props: { kind: TileKind; scene: string; stationType: string }) {
   if (props.kind === "k-snk")
     return (
-      <div className="mt">
+      <div className={`mt${/pool|billiard/i.test(props.stationType) ? " blue" : ""}`}>
         <i className="b1" />
         <i className="b2" />
         <i className="b3" />

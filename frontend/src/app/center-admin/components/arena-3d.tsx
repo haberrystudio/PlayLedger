@@ -14,10 +14,10 @@ import { BoardPieces, ExactModel, hasExactModel } from "./arena-models";
 import { CANVAS_H, CANVAS_W, KIND_LABEL, UNIT, WORLD_D, WORLD_W, layoutStations, toWorldX, toWorldZ, type Kind, type Placed, type Zone } from "./floor-layout";
 
 const COLORS = {
-  ready: "#c8f031",
-  occupied: "#f5f5f5",
+  ready: "#8c8c8c",
+  occupied: "#c8f031",
   soon: "#ff6a5c",
-  paused: "#a3a3a3",
+  paused: "#f5f5f5",
   maintenance: "#5f5d58",
 };
 

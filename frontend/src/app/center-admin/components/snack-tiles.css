@@ -1,0 +1,47 @@
+/* Drinks, snacks and extras: picture tiles with one Add button, then − 2 + */
+.snk-tabs { display: flex; gap: 6px; margin: 0 0 10px; }
+.snk-tabs button { min-height: 40px; padding: 0 16px; border-radius: 99px; background: #1f1f1f; color: #cfcfcf; font-weight: 700; font-size: 14px; cursor: pointer; }
+.snk-tabs button[aria-pressed="true"] { background: #f2f2f2; color: #111; }
+.snk ul { list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; max-height: 330px; overflow-y: auto; }
+.snk li { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 10px 8px 8px; border-radius: 18px; background: #1b1b1b; text-align: center; transition: background 0.15s, box-shadow 0.15s; }
+.snk li[data-on] { background: #232b0c; box-shadow: inset 0 0 0 2px #c8f031; }
+.snk li[data-out] .snk-art, .snk li[data-out] b { opacity: 0.45; }
+.snk-art { width: 58px; height: 58px; }
+.snk b { width: 100%; margin-top: 4px; font-size: 14px; font-weight: 700; line-height: 1.25; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snk li > span { margin: 2px 0 8px; font-size: 13px; color: #c4c4c4; }
+.snk em { margin-left: 6px; font-style: normal; font-weight: 700; color: #ffb3aa; }
+.snk-add { width: 100%; min-height: 44px; margin-top: auto; border-radius: 99px; background: #333; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; touch-action: manipulation; transition: transform 0.1s, background 0.15s; }
+.snk-add:hover:not(:disabled) { background: #444; }
+.snk-add:active:not(:disabled) { transform: scale(0.96); }
+.snk-add:disabled { color: #a5a5a5; background: #242424; cursor: default; }
+.snk-add:focus-visible, .snk-tabs button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.snk .stp { width: 100%; margin-top: auto; justify-content: space-between; padding: 0; border: 0; background: #10140455; }
+.snk .stp output { min-width: 28px; }
+
+/* Phone sheet: one row that slides sideways. The sheet is drawn small and scaled up, so sizes are design px. */
+.snk[data-small] { margin: 10px -4px 0; }
+.snk[data-small] ul { display: flex; gap: 7px; overflow-x: auto; padding: 2px 4px 6px; scroll-snap-type: x proximity; scrollbar-width: none; }
+.snk[data-small] li { flex: 0 0 88px; padding: 6px 5px 5px; border-radius: 13px; scroll-snap-align: start; }
+.snk[data-small] .snk-art { width: 34px; height: 34px; }
+.snk[data-small] b { font-size: 10.5px; margin-top: 2px; }
+.snk[data-small] li > span { font-size: 9.5px; margin: 1px 0 5px; }
+.snk[data-small] .snk-add { min-height: 30px; font-size: 10.5px; }
+.snk[data-small] .stp button { width: 30px; height: 30px; }
+.snk[data-small] .stp svg { width: 14px; height: 14px; }
+.snk[data-small] .stp output { min-width: 18px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .snk li, .snk-add { transition: none; } }
+
+/* Billing: the whole shelf is on the page, so it does not scroll by itself */
+.pos-snacks { min-width: 0; }
+.pos-snacks .snk ul { max-height: none; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.pos-add summary { display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 99px; background: #262626; color: #fff; font-weight: 700; cursor: pointer; list-style: none; }
+.pos-add summary::-webkit-details-marker { display: none; }
+.pos-add summary::before { content: "+"; margin-right: 8px; font-size: 20px; }
+.pos-add[open] summary { margin-bottom: 10px; }
+.pos-add[open] summary::before { content: "−"; }
+.pos-add summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* Running session: the End button stays in sight while the rest scrolls */
+.lx-run-foot { position: sticky; bottom: -24px; z-index: 1; display: grid; gap: 6px; margin: 0 -24px -24px; padding: 14px 24px 18px; background: #171717; border-top: 1px solid #2f2f2f; }
+/* Long names take two lines */
+.snk:not([data-small]) b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 2.5em; }

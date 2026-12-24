@@ -73,7 +73,7 @@ export async function extendSession(token: string, sessionId: string, addMinutes
 export async function addSessionExtra(
   token: string,
   sessionId: string,
-  data: { extraControllersDelta?: number; productId?: string; quantity?: number },
+  data: { extraControllersDelta?: number; productId?: string; removeProductId?: string; quantity?: number },
 ) {
   const res = await centerAdminRequest(`sessions/${sessionId}/extras`, {
     method: "POST",

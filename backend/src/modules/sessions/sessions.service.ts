@@ -5,13 +5,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { IdempotencyService } from '../../common/idempotency/idempotency.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 import { PricingService } from '../pricing/pricing.service';
-import { cleanPlayerPriceTable } from '../pricing/player-price-table';
+import { hasPriceOption, priceRowFor } from '../pricing/player-price-table';
 import {
   calculateSegmentBillingPaise,
   type RateSegmentInput,
@@ -104,6 +105,7 @@ export class SessionsService {
       extraControllers?: number;
       sourceType?: string;
       startedMinutesAgo?: number;
+      priceOption?: string;
       advancePayments?: unknown;
     };
 
@@ -190,17 +192,17 @@ export class SessionsService {
                 Math.min(720, Math.round(Number(input.durationMinutes) || 60)),
               );
 
-        const priceTable = cleanPlayerPriceTable(station.playerPriceTable);
-        const tableRow = priceTable
-          ? priceTable[String(playerCount)] ??
-            // More players than the table lists: use the largest listed row.
-            priceTable[String(Math.max(...Object.keys(priceTable).map(Number)))]
-          : null;
+        const priceOption = String(input.priceOption ?? '').trim();
+        if (priceOption && !hasPriceOption(station.playerPriceTable, priceOption)) {
+          throw new BadRequestException(`${station.name} has no price for "${priceOption.slice(0, 30)}".`);
+        }
+        const tableRow = priceRowFor(station.playerPriceTable, playerCount, priceOption);
 
         const initialSegment: RateSegmentInput = {
           stationId: station.id,
-          stationName: station.name,
+          stationName: priceOption ? `${station.name}, ${priceOption}` : station.name,
           stationType: station.stationType,
+          ...(priceOption ? { priceOption } : {}),
           startedAt: now.toISOString(),
           // A station with a price table charges the price for this many players, so the bill keeps that rate.
           hourlyRatePaise: tableRow ? tableRow.hour : rateInfo.hourlyRatePaise,
@@ -366,12 +368,69 @@ export class SessionsService {
     });
   }
 
+  /** Take pieces of a product off a running session's bill, newest first, and put them back in stock. */
+  private async takeOffProduct(
+    tx: Prisma.TransactionClient,
+    session: { id: string; station: { name: string } },
+    productId: string,
+    quantity: number | undefined,
+    principal: CenterPrincipal,
+  ) {
+    const venueId = principal.venueId;
+    const bill = await tx.billingSlip.findUnique({ where: { sessionId: session.id } });
+    if (!bill) return;
+    if (bill.paymentStatus !== 'draft_open') {
+      throw new BadRequestException('This bill is already made, so items cannot be taken off here.');
+    }
+    const lines = await tx.billLineItem.findMany({
+      where: { billId: bill.id, itemType: 'product', productId },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    let left = Math.max(1, Math.min(50, Math.round(Number(quantity) || 1)));
+    let restock = 0;
+    for (const line of lines) {
+      if (left === 0) break;
+      const off = Math.min(left, line.quantity);
+      // Matching on the quantity just read stops two counters from taking off the same piece.
+      const same = { id: line.id, quantity: line.quantity };
+      const changed =
+        off === line.quantity
+          ? await tx.billLineItem.deleteMany({ where: same })
+          : await tx.billLineItem.updateMany({
+              where: same,
+              data: { quantity: line.quantity - off, totalPaise: line.unitPricePaise * (line.quantity - off) },
+            });
+      if (changed.count !== 1) throw new ConflictException('This bill was just changed. Please try again.');
+      left -= off;
+      if (line.stockDeducted) restock += off;
+    }
+    if (restock === 0) return;
+
+    await tx.product.updateMany({
+      where: { id: productId, venueId },
+      data: { stockQty: { increment: restock } },
+    });
+    await tx.stockMovement.create({
+      data: {
+        venueId,
+        productId,
+        movementType: 'return',
+        qtyDelta: restock,
+        reason: `Taken off session on ${session.station.name}`,
+        referenceId: session.id,
+        actorEmail: principal.email,
+      },
+    });
+  }
+
   async addSessionExtra(sessionId: string, body: unknown, principal: CenterPrincipal) {
     this.access.assertPermission(principal, 'session:operate');
     const venueId = principal.venueId;
     const input = body as {
       extraControllersDelta?: number;
       productId?: string;
+      removeProductId?: string;
       quantity?: number;
     };
 
@@ -485,6 +544,10 @@ export class SessionsService {
         });
       }
 
+      if (input.removeProductId) {
+        await this.takeOffProduct(tx, existing, input.removeProductId, input.quantity, principal);
+      }
+
       return tx.session.findUnique({
         where: { id: sessionId },
         include: {
@@ -574,10 +637,17 @@ export class SessionsService {
           throw new BadRequestException('Player is already on this station.');
         }
 
-        const targetRates = this.pricing.resolveStationRatesPaise(
+        const normalRates = this.pricing.resolveStationRatesPaise(
           target,
           principal.venue,
         );
+        // The new station may have its own price for this many players.
+        // A choice such as "With VR" moves along when the new station has it too.
+        const option = (Array.isArray(existing.rateSegments) ? (existing.rateSegments as unknown as RateSegmentInput[]) : []).at(-1)?.priceOption ?? '';
+        const targetRow = priceRowFor(target.playerPriceTable, existing.playerCount, option);
+        const targetRates = targetRow
+          ? { ...normalRates, hourlyRatePaise: targetRow.hour, halfHourRatePaise: targetRow.half, perPlayerPricing: false }
+          : normalRates;
         const now = new Date();
         const targetNextStatus = existing.status === 'paused' ? 'paused' : 'occupied';
 
@@ -610,34 +680,49 @@ export class SessionsService {
                 },
               ];
 
-          if (segments.length > 0) {
-            const lastIdx = segments.length - 1;
-            const openSeg = segments[lastIdx];
-            const segWallSec = Math.max(
-              0,
-              Math.floor(
-                (now.getTime() - new Date(openSeg.startedAt).getTime()) / 1000,
-              ),
-            );
-            segments[lastIdx] = {
+          const openSeg = segments[segments.length - 1];
+          const sameCharge =
+            openSeg &&
+            openSeg.hourlyRatePaise === targetRates.hourlyRatePaise &&
+            openSeg.halfHourRatePaise === targetRates.halfHourRatePaise &&
+            Boolean(openSeg.perPlayerPricing) === targetRates.perPlayerPricing &&
+            (openSeg.extraControllerPaise ?? 0) === targetRates.extraControllerPaise;
+          if (sameCharge) {
+            // Same price on the new station: one running time, so a swap never charges a second minimum.
+            segments[segments.length - 1] = {
               ...openSeg,
-              endedAt: now.toISOString(),
-              activeSeconds: segWallSec,
+              stationId: target.id,
+              stationName: `${openSeg.stationName} → ${target.name}`,
+              stationType: target.stationType,
             };
+          } else {
+            if (openSeg) {
+              // Played time on the old station: all time so far, less pauses and earlier stations.
+              const openPauseMs = existing.pausedAt ? now.getTime() - existing.pausedAt.getTime() : 0;
+              const playedSec = Math.floor(
+                (now.getTime() - existing.startedAt.getTime() - openPauseMs) / 1000 - existing.totalPausedSeconds,
+              );
+              const earlierSec = (segments.slice(0, -1) as RateSegmentInput[]).reduce((sum, s) => sum + (s.activeSeconds ?? 0), 0);
+              segments[segments.length - 1] = {
+                ...openSeg,
+                endedAt: now.toISOString(),
+                activeSeconds: Math.max(0, playedSec - earlierSec),
+              };
+            }
+            segments.push({
+              stationId: target.id,
+              stationName: target.name,
+              stationType: target.stationType,
+              startedAt: now.toISOString(),
+              hourlyRatePaise: targetRates.hourlyRatePaise,
+              halfHourRatePaise: targetRates.halfHourRatePaise,
+              extraControllerPaise: targetRates.extraControllerPaise,
+              extraControllers: existing.extraControllers,
+              playerCount: existing.playerCount,
+              perPlayerPricing: targetRates.perPlayerPricing,
+              ...(option && hasPriceOption(target.playerPriceTable, option) ? { priceOption: option } : {}),
+            });
           }
-
-          segments.push({
-            stationId: target.id,
-            stationName: target.name,
-            stationType: target.stationType,
-            startedAt: now.toISOString(),
-            hourlyRatePaise: targetRates.hourlyRatePaise,
-            halfHourRatePaise: targetRates.halfHourRatePaise,
-            extraControllerPaise: targetRates.extraControllerPaise,
-            extraControllers: existing.extraControllers,
-            playerCount: existing.playerCount,
-            perPlayerPricing: targetRates.perPlayerPricing,
-          });
 
           const transfers = Array.isArray(existing.transferHistory)
             ? [...(existing.transferHistory as object[])]
@@ -1019,7 +1104,7 @@ export class SessionsService {
                 description:
                   billing.segmentBreakdowns.length > 1
                     ? `Play Time (${billing.segmentBreakdowns.map((s) => s.stationName).join(' → ')})`
-                    : `Play Time — ${existing.station.name}`,
+                    : `Play Time — ${billing.segmentBreakdowns[0]?.stationName ?? existing.station.name}`,
                 quantity: 1,
                 unitPricePaise: billing.playSubtotalPaise,
                 totalPaise: billing.playSubtotalPaise,
@@ -1070,7 +1155,9 @@ export class SessionsService {
             },
           });
 
-          return { session: updatedSession, billingSlip: bill };
+          // Read again: the play and controller lines were added after the bill was saved.
+          const billingSlip = await tx.billingSlip.findUniqueOrThrow({ where: { id: bill.id }, include: { items: true } });
+          return { session: updatedSession, billingSlip };
         });
 
         return result;

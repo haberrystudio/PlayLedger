@@ -9,9 +9,11 @@ import {
   createGroupBillAction,
   createShopSaleAction,
   refundBillPaymentAction,
-} from "../actions";
+} from "../client-actions";
 import { playedText } from "./billing-slip-modal";
 import { CountUp } from "./count-up";
+import { SnackTiles } from "./snack-tiles";
+import { groupLines } from "../use-snacks";
 import GameArt, { gameColour } from "./game-art";
 
 interface CounterPosPanelProps {
@@ -24,7 +26,8 @@ interface CounterPosPanelProps {
 }
 
 function fmtRs(paise: number) {
-  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const digits = paise % 100 ? 2 : 0; // ₹230, but ₹225.67
+  return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 /** "PC 2 + 5 more" for a joined bill, so a long group still fits on one row. */
@@ -53,8 +56,6 @@ export function CounterPosPanel({
   const [tickedIds, setGroupIds] = useState<string[]>([]);
   const [shopCart, setShopCart] = useState<Array<{ productId: string; quantity: number }>>([]);
   const [shopCustomer, setShopCustomer] = useState("Walk-in Shop");
-  const [addProdId, setAddProdId] = useState(products[0]?.id || "");
-  const [addProdQty, setAddProdQty] = useState(1);
 
   // Split payment builder
   const [tenders, setTenders] = useState<
@@ -140,12 +141,12 @@ export function CounterPosPanel({
     });
   };
 
-  const handleAddProductToBill = () => {
-    if (!activeBill || !addProdId) return;
+  const handleAddProductToBill = (productId: string) => {
+    if (!activeBill) return;
     startTransition(async () => {
       try {
-        await addBillItemAction(activeBill.id, { productId: addProdId, quantity: addProdQty });
-        onNotify("ok", "Item added to bill (stock deducted).");
+        await addBillItemAction(activeBill.id, { productId, quantity: 1 });
+        onNotify("ok", `${products.find((p) => p.id === productId)?.name ?? "Item"} added to the bill.`);
         router.refresh();
       } catch (err: any) {
         onNotify("err", err?.message || "Failed to add item.");
@@ -322,18 +323,12 @@ export function CounterPosPanel({
 
       {view === "shop" ? (
         <div className="pos-split">
-          <div className="pos-shelf">
-            {products.filter((p) => p.active).map((p) => {
-              const inCart = shopCart.find((c) => c.productId === p.id)?.quantity || 0;
-              return (
-                <button key={p.id} type="button" disabled={p.stockQty <= inCart} data-picked={inCart > 0} onClick={() => addToCart(p.id, 1)}>
-                  {inCart > 0 && <em>{inCart}</em>}
-                  <strong>{p.name}</strong>
-                  <b>₹{(p.pricePaise / 100).toLocaleString("en-IN")}</b>
-                  <small>{p.stockQty <= 0 ? "Sold out" : `${p.stockQty - inCart} left`}</small>
-                </button>
-              );
-            })}
+          <div className="pos-snacks">
+            <SnackTiles
+              products={products.map((p) => ({ ...p, stockQty: Math.max(0, p.stockQty - (shopCart.find((c) => c.productId === p.id)?.quantity ?? 0)) }))}
+              items={shopCart.map((c) => ({ id: c.productId, productId: c.productId, description: "", quantity: c.quantity, totalPaise: 0 }))}
+              onChange={addToCart}
+            />
             {!products.some((p) => p.active) && <p className="pos-empty">No drinks or snacks yet. Add them in Products.</p>}
           </div>
 
@@ -465,9 +460,9 @@ export function CounterPosPanel({
                     <span>{fmtRs(duePaise)}</span>
                   </div>
                 ) : (
-                  activeBill.items.map((it: any) => (
+                  groupLines(activeBill.items).map((it) => (
                     <div key={it.id}>
-                      <span>{it.description} × {it.quantity}</span>
+                      <span>{it.description}{it.quantity > 1 ? ` × ${it.quantity}` : ""}</span>
                       <span>{fmtRs(it.totalPaise)}</span>
                     </div>
                   ))
@@ -499,25 +494,10 @@ export function CounterPosPanel({
               </div>
 
               {remainingPaise > 0 && products.length > 0 && (
-                <div className="pos-row">
-                  <select value={addProdId} onChange={(e) => setAddProdId(e.target.value)} aria-label="Item to add">
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}, ₹{(p.pricePaise / 100).toFixed(0)} ({p.stockQty} left)
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={addProdQty}
-                    onChange={(e) => setAddProdQty(Number(e.target.value) || 1)}
-                    aria-label="Quantity"
-                    className="pos-qty"
-                  />
-                  <button type="button" disabled={isPending} onClick={handleAddProductToBill}>Add item</button>
-                </div>
+                <details className="pos-add">
+                  <summary>Add a drink or snack</summary>
+                  <SnackTiles products={products} items={[]} disabled={isPending} onChange={handleAddProductToBill} />
+                </details>
               )}
 
               {remainingPaise > 0 && (

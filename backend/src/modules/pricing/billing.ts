@@ -31,6 +31,8 @@ export interface RateSegmentInput {
   extraControllers?: number;
   playerCount?: number;
   perPlayerPricing?: boolean;
+  /** The named choice the players picked, such as "With VR". */
+  priceOption?: string;
   activeSeconds?: number;
 }
 
@@ -96,6 +98,26 @@ function computeSubtotal(
   return (fullHours + 1) * hourlyRateInr;
 }
 
+/** Free minutes just after a half or full hour are not charged. Time before that is never cut. */
+function withoutGrace(seconds: number, graceSeconds: number): number {
+  const over = seconds % 1800;
+  return seconds > 1800 && over <= graceSeconds ? seconds - over : seconds;
+}
+
+/**
+ * The price of exactly this much time. 30 minutes costs the half hour price and 60 minutes the hour price;
+ * time in between moves evenly from one to the other, so playing longer never costs less. Whole rupees only.
+ */
+function priceForMinutes(seconds: number, hourPaise: number, halfPaise: number): number {
+  const rem = seconds % 3600;
+  const part =
+    rem <= 1800
+      ? (rem / 1800) * halfPaise
+      : halfPaise + ((rem - 1800) / 1800) * (Math.max(hourPaise, halfPaise) - halfPaise);
+  const paise = Math.floor(seconds / 3600) * hourPaise + part;
+  return Math.max(100, Math.round(paise / 100) * 100);
+}
+
 export function computeDurationChargePaise(
   seconds: number,
   hourlyRatePaise: number,
@@ -107,25 +129,12 @@ export function computeDurationChargePaise(
   const graceSeconds = Math.max(0, graceMinutes) * 60;
 
   if (billingRule === 'pro_rata') {
-    const adjusted = Math.max(60, seconds - (seconds > 1800 ? Math.min(graceSeconds, 300) : 0));
-    if (adjusted <= 1800) {
-      return Math.max(100, Math.round((adjusted / 1800) * halfHourRatePaise));
-    }
-    const fullHours = Math.floor(adjusted / 3600);
-    const rem = adjusted % 3600;
-    const remCharge =
-      rem === 0
-        ? 0
-        : rem <= 1800
-          ? Math.round((rem / 1800) * halfHourRatePaise)
-          : Math.round((rem / 3600) * hourlyRatePaise);
-    return fullHours * hourlyRatePaise + remCharge;
+    return priceForMinutes(withoutGrace(seconds, Math.min(graceSeconds, 300)), hourlyRatePaise, halfHourRatePaise);
   }
 
   if (billingRule === 'slab_15m') {
-    const effective = Math.max(60, seconds - graceSeconds);
-    const blocks = Math.ceil(effective / 900);
-    return Math.round((blocks / 2) * halfHourRatePaise);
+    const blocks = Math.ceil(Math.max(60, seconds - graceSeconds) / 900);
+    return priceForMinutes(blocks * 900, hourlyRatePaise, halfHourRatePaise);
   }
 
   const fullHours = Math.floor(seconds / 3600);

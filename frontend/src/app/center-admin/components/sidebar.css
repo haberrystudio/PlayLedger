@@ -27,13 +27,13 @@
   .sb-lights i { height: 20px; border-radius: 7px; background: #3a3a3a; transition: background 400ms, box-shadow 400ms; }
   .sb-lights[data-many="true"] { grid-template-columns: repeat(auto-fill, minmax(12px, 1fr)); gap: 4px; }
   .sb-lights[data-many="true"] i { height: 12px; border-radius: 4px; }
-  .sb-lights i[data-state="ready"] { background: rgba(200, 240, 49, 0.12); box-shadow: inset 0 0 0 1.5px #c8f031; }
-  .sb-lights i[data-state="occupied"] { background: #fff; box-shadow: 0 0 14px -1px rgba(255, 255, 255, 0.55); animation: sb-breathe 3.2s ease-in-out infinite; }
+  .sb-lights i[data-state="ready"] { background: transparent; box-shadow: inset 0 0 0 1.5px #6a6a6a; }
+  .sb-lights i[data-state="occupied"] { background: #c8f031; box-shadow: 0 0 14px -1px rgba(200, 240, 49, 0.55); animation: sb-breathe 3.2s ease-in-out infinite; }
   .sb-lights i[data-state="over"] { background: #ff6a5c; box-shadow: 0 0 16px rgba(255, 106, 92, 0.7); animation: sb-breathe 1.2s ease-in-out infinite; }
-  .sb-lights i[data-state="paused"] { background: #7c7c7c; }
+  .sb-lights i[data-state="paused"] { background: #e5e5e5; }
   .sb-sum { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 12px; font-size: 13px; color: #b8b8b8; }
   .sb-sum b { color: #fff; font-variant-numeric: tabular-nums; }
-  .sb-sum [data-word="free"] b { color: #d2f55a; }
+  .sb-sum [data-word="playing"] b { color: #d2f55a; }
   .sb-sum [data-word="time up"], .sb-sum [data-word="time up"] b { color: #ff8a7e; }
 
   .sb nav { flex: 1; min-height: 0; flex-direction: column; gap: 2px; overflow: hidden auto; scroll-padding: 24px; }

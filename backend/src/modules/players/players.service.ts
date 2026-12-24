@@ -40,6 +40,16 @@ export class PlayersService {
       throw new BadRequestException('Customer name is required.');
     }
 
+    // One member per phone number, so visits and passes stay together.
+    const phone = input.phone?.trim();
+    if (phone) {
+      const known = await this.prisma.customerProfile.findFirst({
+        where: { venueId: principal.venueId, phone },
+        select: { name: true },
+      });
+      if (known) throw new BadRequestException(`${known.name} already uses this phone number.`);
+    }
+
     return this.prisma.customerProfile.create({
       data: {
         venueId: principal.venueId,

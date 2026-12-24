@@ -1,5 +1,5 @@
 import { calculateSegmentBillingPaise } from '../pricing/billing';
-import { cleanPlayerPriceTable } from '../pricing/player-price-table';
+import { hasPriceOption, priceRowFor } from '../pricing/player-price-table';
 
 // Runs against a local snapshot and again against authoritative rows in PostgreSQL.
 // Never accept a client-supplied total, role, venue or actor.
@@ -71,8 +71,9 @@ export function decide(e: CounterEvent, state: Row): Row {
     check(!(b.advancePayments as unknown[] | undefined)?.length && !b.startedMinutesAgo, 'An advance or an earlier start time needs internet');
     const playerCount = integer(b.playerCount ?? 1, 1, 12);
     const extraControllers = integer(b.extraControllers ?? 0, 0, 8);
-    const table = cleanPlayerPriceTable(t.playerPriceTable);
-    const row = table?.[playerCount] ?? (table && table[Math.max(...Object.keys(table).map(Number))]);
+    const priceOption = str(b.priceOption, 30);
+    check(!priceOption || hasPriceOption(t.playerPriceTable, priceOption), 'This station has no such price');
+    const row = priceRowFor(t.playerPriceTable, playerCount, priceOption);
     const ist = new Date(+when + 19800000);
     const weekend = [0,6].includes(ist.getUTCDay());
     const peak = ist.getUTCHours() >= v.peakStartHour && ist.getUTCHours() < v.peakEndHour;
@@ -80,7 +81,8 @@ export function decide(e: CounterEvent, state: Row): Row {
     const half = t.halfHourRatePaise || t.halfHourRateInr * 100;
     const rate = weekend ? t.weekendHourlyPaise ?? Math.round(base * Math.max(100, v.weekendMultiplierPct) / 100)
       : peak ? t.peakHourlyPaise ?? Math.round(base * Math.max(100, v.peakMultiplierPct) / 100) : base;
-    const segment = { stationId: t.id, stationName: t.name, stationType: t.stationType, startedAt: at,
+    const segment = { stationId: t.id, stationName: priceOption ? `${t.name}, ${priceOption}` : t.name,
+      stationType: t.stationType, ...(priceOption ? { priceOption } : {}), startedAt: at,
       hourlyRatePaise: row?.hour ?? rate, halfHourRatePaise: row?.half ?? Math.round(rate * half / Math.max(1, base)),
       extraControllerPaise: t.extraControllerPaise || v.extraControllerRatePaise, extraControllers, playerCount,
       perPlayerPricing: row ? false : t.perPlayerPricing };

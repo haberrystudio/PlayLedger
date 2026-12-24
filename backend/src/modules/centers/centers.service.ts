@@ -15,6 +15,8 @@ function maskPhone(phone?: string | null) {
   return `${'*'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`;
 }
 
+const UNPAID = ['awaiting_payment', 'unpaid', 'partial'];
+
 @Injectable()
 export class CentersService {
   constructor(
@@ -32,7 +34,8 @@ export class CentersService {
       stations,
       activeSessions,
       recentSessions,
-      billingSlips,
+      unpaidSlips,
+      otherSlips,
       openShift,
       bookings,
       queueEntries,
@@ -112,7 +115,14 @@ export class CentersService {
       }),
       this.prisma.billingSlip.findMany({
         relationLoadStrategy: 'join',
-        where: { venueId, paymentStatus: { not: 'merged_into_group' } },
+        // Every bill still to collect, however old: it must not drop off the list behind newer ones.
+        where: { venueId, paymentStatus: { in: UNPAID } },
+        orderBy: { issuedAt: 'desc' },
+        include: { items: true, payments: true, session: { select: { groupName: true } } },
+      }),
+      this.prisma.billingSlip.findMany({
+        relationLoadStrategy: 'join',
+        where: { venueId, paymentStatus: { notIn: ['merged_into_group', ...UNPAID] } },
         orderBy: { issuedAt: 'desc' },
         take: 60,
         include: { items: true, payments: true, session: { select: { groupName: true } } },
@@ -125,10 +135,11 @@ export class CentersService {
       }),
       this.prisma.booking.findMany({
         relationLoadStrategy: 'join',
-        where: { venueId },
+        // From yesterday on: old bookings would otherwise fill the list and hide new ones.
+        where: { venueId, endTime: { gte: new Date(Date.now() - 24 * 3600 * 1000) } },
         orderBy: { startTime: 'asc' },
         include: { station: { select: { id: true, name: true, stationType: true } } },
-        take: 60,
+        take: 200,
       }),
       this.prisma.queueEntry.findMany({
         where: { venueId, status: 'waiting' },
@@ -140,8 +151,8 @@ export class CentersService {
       }),
       this.prisma.customerProfile.findMany({
         where: { venueId },
-        orderBy: { visitCount: 'desc' },
-        take: 80,
+        orderBy: [{ visitCount: 'desc' }, { createdAt: 'desc' }],
+        take: 1000,
       }),
       this.prisma.playerPass.findMany({
         relationLoadStrategy: 'join',
@@ -176,6 +187,8 @@ export class CentersService {
 
     if (!venue) throw new NotFoundException('Center not found');
 
+    const billingSlips = [...unpaidSlips, ...otherSlips].sort((a, b) => b.issuedAt.getTime() - a.issuedAt.getTime());
+
     const readyStations = stations.filter((s) => s.status === 'ready').length;
     const occupiedStations = stations.filter((s) => s.status === 'occupied').length;
     const pausedStations = stations.filter((s) => s.status === 'paused').length;
@@ -186,9 +199,7 @@ export class CentersService {
         (sum, p) => sum + (p.isRefund ? -1 : 1) * (p._sum.amountPaise ?? 0),
         0,
       ) / 100;
-    const unpaidSlipsCount = billingSlips.filter((s) =>
-      ['awaiting_payment', 'unpaid', 'partial'].includes(s.paymentStatus),
-    ).length;
+    const unpaidSlipsCount = unpaidSlips.length;
 
     return {
       admin: {

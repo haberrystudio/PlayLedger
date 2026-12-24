@@ -9,6 +9,7 @@ import "./floor-view.css";
 import { useEffect, useRef, useState } from "react";
 import { KindIcon, PhoneArt, kindOf } from "./floor-art";
 import type { FloorPanelInfo, MapCard } from "./floor-map";
+import { SnackTiles } from "./snack-tiles";
 import type { FloorStation } from "./floor-plan-editor";
 
 const DESIGN_W = 258; // width of the landing page phone screen, in px
@@ -19,6 +20,7 @@ export interface PhoneProduct {
   name: string;
   pricePaise: number;
   stockQty?: number;
+  category?: string;
 }
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -31,8 +33,10 @@ export function FloorPhone({
   busy,
   onStart,
   onStop,
+  onPause,
   onResume,
-  onAddItem,
+  onMore,
+  onChangeItem,
   onCollect,
 }: {
   stations: FloorStation[];
@@ -42,8 +46,11 @@ export function FloorPhone({
   busy: boolean;
   onStart: (station: FloorStation) => void;
   onStop: (sessionId: string) => void;
+  onPause: (sessionId: string) => void;
   onResume: (sessionId: string) => void;
-  onAddItem: (sessionId: string, productId: string) => void;
+  /** Opens the full panel: more time, move, group bill. */
+  onMore: (station: FloorStation) => void;
+  onChangeItem: (sessionId: string, productId: string, by: 1 | -1) => void;
   onCollect: (station: FloorStation) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -79,7 +86,6 @@ export function FloorPhone({
   const openInfo = open ? card(open) : null;
   const sess = open?.sessions?.[0];
   const demo = Boolean(sess?.demo); // sample sessions only exist in the browser, so they can't be changed
-  const quick = products.filter((p) => p.stockQty !== 0).slice(0, 3);
 
   const ringOffset = (() => {
     if (!sess || !openInfo) return RING;
@@ -89,7 +95,6 @@ export function FloorPhone({
   })();
 
   const pillLabel = openInfo ? (openInfo.tone === "free" ? "Free" : openInfo.paused ? "Paused" : openInfo.over ? "Time up" : openInfo.tone === "run" ? "Playing" : "To pay") : "";
-  const perMinute = open ? Math.max(1, Math.round(open.hourlyRateInr / 60)) : 0;
   const isFree = openInfo?.tone === "free";
   const kind = open ? kindOf(open.stationType, open.name) : null;
 
@@ -102,14 +107,16 @@ export function FloorPhone({
               <small>PlayLedger</small>
               <b>{panel.title}</b>
             </div>
-            <div className="ph-today">
-              <small>Today</small>
-              <b className="num">{panel.today}</b>
-            </div>
+            {panel.today && (
+              <div className="ph-today">
+                <small>Today</small>
+                <b className="num">{panel.today}</b>
+              </div>
+            )}
           </div>
           <div className="ph-pills">
-            <span><i style={{ background: "#fff" }} />{panel.run} playing</span>
-            <span><i style={{ background: "var(--chalk)" }} />{panel.free} free</span>
+            <span><i style={{ background: "var(--yellow)" }} />{panel.run} playing</span>
+            <span><i style={{ background: "#8c8c8c" }} />{panel.free} free</span>
             <span><i style={{ background: "var(--red)" }} />{panel.pay} to pay</span>
           </div>
           <div className="ph-grid">
@@ -121,7 +128,7 @@ export function FloorPhone({
                   key={st.id}
                   role="button"
                   tabIndex={0}
-                  className={`pc${brand ? ` b-${brand}` : ""} ${info.tone}${info.paused ? " paused" : ""}`}
+                  className={`pc${brand ? ` b-${brand}` : ""} ${info.tone}${info.paused ? " paused" : ""}${info.over ? " over" : ""}${info.due ? " due" : ""}`}
                   onClick={() => pick(String(st.id))}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" || e.key === " ") {
@@ -178,17 +185,17 @@ export function FloorPhone({
                   <div className="sh-amt">
                     <small>{isFree ? "Rate" : "So far"}</small>
                     <b className="num" suppressHydrationWarning>{isFree ? rupees(open.hourlyRateInr) : openInfo.amount ?? openInfo.tt}</b>
-                    <small>{isFree ? "an hour" : `${rupees(perMinute)} a minute`}</small>
+                    <small>{isFree ? "an hour" : sess?.customerName ?? ""}</small>
                   </div>
                 </div>
-                {sess && quick.length > 0 && (
-                  <div className="sh-menu">
-                    {quick.map((p) => (
-                      <button key={p.id} type="button" className="ph-chip" disabled={busy || demo} onClick={() => onAddItem(sess.id, p.id)} style={{ background: "transparent", color: "inherit" }}>
-                        {p.name} {rupees(p.pricePaise / 100)}
-                      </button>
-                    ))}
-                  </div>
+                {sess && products.length > 0 && (
+                  <SnackTiles
+                    small
+                    products={products}
+                    items={sess.billingSlip?.items ?? []}
+                    disabled={busy || demo}
+                    onChange={(id, by) => onChangeItem(sess.id, id, by)}
+                  />
                 )}
                 <div className="ph-btns">
                   {isFree ? (
@@ -200,8 +207,8 @@ export function FloorPhone({
                       Resume
                     </button>
                   ) : (
-                    <button type="button" className="ph-btn go" disabled>
-                      Start
+                    <button type="button" className="ph-btn go" disabled={busy || demo || !sess} onClick={() => sess && onPause(sess.id)}>
+                      Pause
                     </button>
                   )}
                   {isFree && openInfo.due ? (
@@ -214,6 +221,11 @@ export function FloorPhone({
                     </button>
                   )}
                 </div>
+                {sess && !demo && (
+                  <button type="button" className="ph-more" onClick={() => onMore(open)}>
+                    More time, move station or group bill
+                  </button>
+                )}
               </>
             )}
           </div>

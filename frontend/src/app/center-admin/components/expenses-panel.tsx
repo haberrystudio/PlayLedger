@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { createExpenseAction, deleteExpenseAction, getExpensesAction } from "../actions";
+import { createExpenseAction, deleteExpenseAction, getExpensesAction } from "../client-actions";
 import { Card, Empty, Field, PageHead } from "./manage-ui";
 
 const CATEGORIES = ["Rent", "Salary", "Electricity", "Internet", "Stock", "Repair", "Other"];
 const PAID_BY = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["bank", "Bank"]];
-const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+const rs = (paise: number) => `${paise <= -50 ? "-" : ""}₹${Math.abs(Math.round(paise / 100)).toLocaleString("en-IN")}`;
 const today = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 

@@ -12,8 +12,10 @@ import { SessionLog } from "./components/session-log";
 import { FinancePanel } from "./components/finance-panel";
 import type { FloorStation } from "./components/floor-plan-editor";
 import { BillingSlipModal, formatDuration } from "./components/billing-slip-modal";
+import { PriceEditor, PriceList, fromPriceForm, priceProblem, toPriceForm, type PriceForm } from "./components/price-list";
+import { StationList } from "./components/station-list";
 import { EMPTY_DRAFT, StartSession, draftAdvance, draftMinutes, type StartDraft } from "./components/start-session";
-import { sessionRates } from "./components/session-quote";
+import { controllerPaise, runningInr, sessionRates } from "./components/session-quote";
 import { CounterPosPanel } from "./components/pos-panel";
 import {
   BookingsQueuePanel,
@@ -25,7 +27,6 @@ import {
   ShiftsCashPanel,
 } from "./components/operations-panels";
 import {
-  addSessionExtraAction,
   createGroupBillAction,
   centerSignOut,
   createBranchCenterAction,
@@ -43,7 +44,7 @@ import {
   transferStationAction,
   updateCenterSettingsAction,
   updateStationAction,
-} from "./actions";
+} from "./client-actions";
 import { Card, Field, PageHead } from "./components/manage-ui";
 import GameArt, { gameColour as colourFor } from "./components/game-art";
 import { FloorMap, StateGlyph, type FloorPanelInfo, type MapCard } from "./components/floor-map";
@@ -51,6 +52,7 @@ import { FloorPhone } from "./components/floor-phone";
 import { useTimeUpAlerts } from "./components/time-alerts";
 import { GAME_CATALOG, GAME_CATEGORIES, searchGameTypes, suggestStationName, type GameCategory } from "./components/game-catalog";
 import { SessionPanel } from "./components/session-panel";
+import { CONTROLLER, useSnacks } from "./use-snacks";
 
 const Arena3D = dynamic(() => import("./components/arena-3d").then((m) => m.Arena3D), {
   ssr: false,
@@ -105,23 +107,7 @@ function computeLiveTimers(session: any, nowMs: number) {
   return { wallSeconds, pausedSeconds, activeSeconds };
 }
 
-function estimateInr(activeSeconds: number, hourly: number, halfHour: number, rule: string) {
-  if (activeSeconds <= 0) return 0;
-  if (rule === "pro_rata") {
-    if (activeSeconds <= 1800) return Math.max(1, Math.round((activeSeconds / 1800) * halfHour));
-    const fullH = Math.floor(activeSeconds / 3600);
-    const rem = activeSeconds % 3600;
-    const remCharge =
-      rem === 0 ? 0 : rem <= 1800 ? Math.round((rem / 1800) * halfHour) : Math.round((rem / 3600) * hourly);
-    return fullH * hourly + remCharge;
-  }
-  const fullH = Math.floor(activeSeconds / 3600);
-  const rem = activeSeconds % 3600;
-  if (rem === 0) return fullH * hourly;
-  if (rem <= 1800) return fullH * hourly + halfHour;
-  return (fullH + 1) * hourly;
-}
-
+const NEW_PRICE: PriceForm = { byPlayers: false, players: [{ half: "", hour: "" }], options: [] };
 const EMPTY_OPTIM: Record<string, any> = {};
 
 /** A bill still waiting for money, including one partly covered by an advance. */
@@ -130,6 +116,7 @@ const dueInr = (b: any) => Math.max(0, b.totalPaise - (b.paidPaise || 0)) / 100;
 
 export function CenterDashboardView({ data }: CenterDashboardProps) {
   const router = useRouter();
+  const staff = data.admin.role === "staff"; // a cashier: no takings, prices, stock or settings
   const { admin, center, recentSessions, billingSlips } = data;
   // ?demo=1 shows sample live sessions for recordings and sales demos; nothing is saved.
   const demoOn = useSyncExternalStore(
@@ -151,9 +138,19 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         : data.stations,
     [data.stations, liveOptim],
   );
+  const snacks = useSnacks({
+    stations: data.stations,
+    onSaved: () => router.refresh(),
+    onError: (message) => notify("err", message),
+  });
   const { kpis, stations } = useMemo(
-    () => (demoOn ? withDemoSessions(baseStations, data.kpis, demoBase) : { kpis: data.kpis, stations: baseStations }),
-    [demoOn, demoBase, baseStations, data.kpis],
+    () => {
+      const list = snacks.withSnacks(baseStations);
+      return demoOn ? withDemoSessions(list, data.kpis, demoBase) : { kpis: data.kpis, stations: list };
+    },
+    // withSnacks only reads `entries`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [demoOn, demoBase, baseStations, data.kpis, snacks.entries],
   );
   const centers = data.centers ?? [
     {
@@ -229,23 +226,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     specs: "",
   });
 
-  // Price by number of players, in rupees as typed (the server keeps paise).
-  const [priceTable, setPriceTable] = useState<Record<number, { half: string; hour: string }>>({});
-  const priceTableToPaise = () => {
-    const out: Record<string, { half: number; hour: number }> = {};
-    for (const n of [1, 2, 3, 4, 5, 6]) {
-      const row = priceTable[n];
-      const half = Number(row?.half);
-      const hour = Number(row?.hour);
-      if (row && row.half !== "" && row.hour !== "" && half > 0 && hour > 0) out[String(n)] = { half: Math.round(half * 100), hour: Math.round(hour * 100) };
-    }
-    return out;
-  };
-  const tableToForm = (t?: Record<string, { half: number; hour: number }> | null) => {
-    const out: Record<number, { half: string; hour: string }> = {};
-    for (const [k, v] of Object.entries(t || {})) out[Number(k)] = { half: String(v.half / 100), hour: String(v.hour / 100) };
-    return out;
-  };
+  // Price of the station being added or edited
+  const [priceForm, setPriceForm] = useState<PriceForm>(NEW_PRICE);
 
   // Settings Form
   const [settingsForm, setSettingsForm] = useState({
@@ -269,8 +251,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   // visible, and as soon as the tab comes back to the front. Client state (forms, filters) is kept.
   const busyRef = useRef(false);
   useEffect(() => {
-    busyRef.current = isPending || inflight > 0;
-  }, [isPending, inflight]);
+    busyRef.current = isPending || inflight > 0 || snacks.saving;
+  }, [isPending, inflight, snacks.saving]);
   useEffect(() => {
     const refresh = () => {
       // Skip while a click is still being saved: it reloads the data itself.
@@ -285,8 +267,10 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   }, [router]);
 
   const notify = (type: "ok" | "err", text: string) => {
-    setToast({ type, text });
-    setTimeout(() => setToast(null), 4500);
+    const mine = { type, text };
+    setToast(mine);
+    // Clears only its own message, never a newer one.
+    setTimeout(() => setToast((now) => (now === mine ? null : now)), 4500);
   };
 
   // Run a tap's server work without freezing the screen. The screen already shows the result;
@@ -307,7 +291,10 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const stationTypes = Array.from(new Set(stations.map((s) => s.stationType)));
   const floorOptions = Array.from(new Set(stations.map((s: any) => s.floorName || "Ground Floor")));
   const zoneOptions = Array.from(new Set(stations.map((s: any) => s.zoneName || "Main Hall")));
-  const products = data.products || [];
+  const products = (data.products || []).map((p: any) => {
+    const waiting = snacks.notInStockYet(p.id);
+    return waiting && typeof p.stockQty === "number" ? { ...p, stockQty: Math.max(0, p.stockQty - waiting) } : p;
+  });
   const gameColour = (game: string) => colourFor(game, stationTypes);
 
   const filteredStations = stations.filter((s: any) => {
@@ -349,10 +336,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       playerCount: draft.players,
       extraControllers: draft.extraControllers,
       startedMinutesAgo,
+      ...(draft.option ? { priceOption: draft.option } : {}),
       advancePayments,
     };
     const startedMs = Date.now() - startedMinutesAgo * 60_000;
-    const rate = sessionRates(st, center, draft.players, startedMs);
+    const rate = sessionRates(st, center, draft.players, startedMs, draft.option);
     const paidPaise = advancePayments.reduce((sum, p) => sum + p.amountPaise, 0);
     setStartStation(null);
     setStartDraft(EMPTY_DRAFT);
@@ -374,6 +362,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           extraControllers: payload.extraControllers,
           hourlyRateInr: Math.round(rate.hour / 100),
           halfHourRateInr: Math.round(rate.half / 100),
+          rateSegments: draft.option ? [{ priceOption: draft.option }] : [],
           billingSlip: paidPaise ? { items: [], paidPaise } : null,
         },
       ],
@@ -403,26 +392,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     });
   };
 
-  const handleAddController = (sessionId: string) => {
+  // + and − for snacks, drinks and extra controllers
+  const handleChangeItem = (sessionId: string, productId: string, by: 1 | -1) => {
     if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
-    const st = stationOfSession(sessionId);
-    const sess = st?.sessions?.[0];
-    if (st && sess) patchStation(st.id, { sessions: [{ ...sess, extraControllers: (sess.extraControllers || 0) + 1 }] });
-    notify("ok", "Added +1 extra controller to session.");
-    fast(async () => {
-      await addSessionExtraAction(sessionId, { extraControllersDelta: 1 }, { quiet: true });
-      router.refresh();
-    });
-  };
-
-  const handleAddDrink = (sessionId: string, productId: string) => {
-    if (!productId) return;
-    if (isOptimistic(sessionId)) return notify("err", "This session is just starting. Try again in a moment.");
-    notify("ok", "Added item to session & deducted stock.");
-    fast(async () => {
-      await addSessionExtraAction(sessionId, { productId, quantity: 1 }, { quiet: true });
-      router.refresh();
-    });
+    const product = productId === CONTROLLER.id ? CONTROLLER : products.find((p: any) => p.id === productId);
+    if (product) snacks.change(sessionId, product, by);
   };
 
   const handleTransferStation = (sessionId: string, targetStationId: string) => {
@@ -431,7 +405,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       try {
         await transferStationAction(sessionId, { targetStationId });
         setDetailSession(null);
-        notify("ok", "Player moved to new station; prior segment rate retained.");
+        notify("ok", "Player moved. The time played so far stays on the bill.");
       } catch (err: any) {
         notify("err", err.message);
       }
@@ -483,9 +457,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       .filter((s: any) => s.sessions?.[0] && (s.status === "occupied" || s.status === "paused"))
       .map((s: any): GroupRow => {
         const sess = s.sessions[0];
-        const secs = computeLiveTimers(sess, nowMs).activeSeconds;
-        const people = s.perPlayerPricing ? Math.max(1, sess.playerCount ?? 1) : 1;
-        const controllers = (Math.max(0, sess.extraControllers ?? 0) * ((center as any).extraControllerRatePaise ?? 5000) * Math.max(1, Math.ceil(secs / 3600))) / 100;
+        const { activeSeconds: secs, pausedSeconds } = computeLiveTimers(sess, nowMs);
+        const cost = runningInr(s, sess, center, secs, pausedSeconds);
         const items = (sess.billingSlip?.items ?? []).reduce((sum: number, it: any) => sum + it.totalPaise, 0) / 100;
         return {
           id: sess.id,
@@ -493,7 +466,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           station: s.name,
           who: sess.customerName,
           group: sess.groupName ?? "",
-          amountInr: Math.round(estimateInr(secs, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule) * people + controllers + items - (sess.billingSlip?.paidPaise ?? 0) / 100),
+          amountInr: Math.round(cost.play + cost.controllers + items - (sess.billingSlip?.paidPaise ?? 0) / 100),
         };
       }),
     ...billingSlips
@@ -507,9 +480,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     if (st) patchStation(st.id, { status: "ready", sessions: [] });
     setDetailSession(null);
     fast(async () => {
+      // A snack tapped a moment ago must be on the bill before the bill is made.
+      if (!(await snacks.flush(sessionId))) throw new Error("An item could not be saved, so the session is still running. Check the bill, then end it again.");
       const res = await stopSessionAction(sessionId, { quiet: true });
       if (res?.billingSlip) setActiveSlip(res.billingSlip);
-      notify("ok", "Session stopped & Billing Slip issued.");
+      notify("ok", "Session ended. The bill is ready.");
       router.refresh();
     });
   };
@@ -534,7 +509,10 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     const limit = sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;
     const left = limit !== null ? limit - timers.activeSeconds : null;
     const state: string = st.status === "occupied" && left !== null && left <= 0 ? "over" : st.status;
-    const amount = inr(estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule));
+    // play time, extra controllers and snacks: the same total as the session panel
+    const cost = runningInr(st, sess, center, timers.activeSeconds, timers.pausedSeconds);
+    const snacksInr = (sess.billingSlip?.items ?? []).reduce((sum: number, i: any) => sum + i.totalPaise, 0) / 100;
+    const amount = inr(cost.play + cost.controllers + snacksInr);
     const time = state === "over" ? `+${formatDuration(-(left ?? 0))}` : formatDuration(left ?? timers.activeSeconds);
     return {
       tone: state === "paused" ? "pay" : "run",
@@ -555,7 +533,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
     title: center.name,
     subtitle: [center.district, center.state].filter(Boolean).join(", ") || "Live floor",
     collect: inr(unpaidSlips.reduce((sum: number, b: any) => sum + dueInr(b), 0)),
-    today: inr(Number(kpis.todayRevenueInr) || 0),
+    today: staff ? "" : inr(Number(kpis.todayRevenueInr) || 0),
     run: floorCards.filter((t) => t === "run").length,
     free: floorCards.filter((t) => t === "free").length,
     pay: unpaidSlips.length,
@@ -576,6 +554,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       try {
         for (const id of rowIds) {
           if (stations.some((s: any) => s.sessions?.[0]?.id === id)) {
+            await snacks.flush(id);
             const res = await stopSessionAction(id);
             if (res?.billingSlip && res.billingSlip.paymentStatus !== "paid") {
               last = res.billingSlip;
@@ -624,32 +603,35 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
   const handleSaveStation = (e: React.FormEvent) => {
     e.preventDefault();
+    const problem = priceProblem(priceForm);
+    if (problem) return notify("err", problem);
+    const price = fromPriceForm(priceForm);
     startTransition(async () => {
       try {
         if (editingStation) {
           await updateStationAction(editingStation.id, {
             name: stationForm.name,
             stationType: stationForm.stationType,
-            hourlyRateInr: Number(stationForm.hourlyRateInr),
-            halfHourRateInr: Number(stationForm.halfHourRateInr),
+            hourlyRateInr: price.hourlyRatePaise / 100,
+            halfHourRateInr: price.halfHourRatePaise / 100,
             specs: stationForm.specs,
-            playerPriceTable: Object.keys(priceTableToPaise()).length ? priceTableToPaise() : null,
+            playerPriceTable: price.playerPriceTable,
           });
           notify("ok", `Updated ${stationForm.name}.`);
         } else {
           await createStationAction({
             name: stationForm.name,
             stationType: stationForm.stationType,
-            hourlyRateInr: Number(stationForm.hourlyRateInr),
-            halfHourRateInr: Number(stationForm.halfHourRateInr),
+            hourlyRateInr: price.hourlyRatePaise / 100,
+            halfHourRateInr: price.halfHourRatePaise / 100,
             specs: stationForm.specs,
-            ...(Object.keys(priceTableToPaise()).length ? { playerPriceTable: priceTableToPaise() } : {}),
+            ...(price.playerPriceTable ? { playerPriceTable: price.playerPriceTable } : {}),
           });
           notify("ok", `Created station ${stationForm.name} (${stationForm.stationType}).`);
         }
         setIsStationModalOpen(false);
         setEditingStation(null);
-        setPriceTable({});
+        setPriceForm(NEW_PRICE);
         setStationForm({ name: "", stationType: "PS5", hourlyRateInr: 240, halfHourRateInr: 140, specs: "" });
       } catch (err: any) {
         notify("err", err.message);
@@ -670,6 +652,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   };
 
   const handleDeleteStation = (st: FloorStation) => {
+    if (!window.confirm(`Delete ${st.name}? You can't undo this.`)) return;
     startTransition(async () => {
       try {
         await deleteStationAction(st.id);
@@ -730,6 +713,9 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   // Picking a game type fills in its usual prices and specs. A name is suggested only for new stations.
   const applyTypePreset = (presetType: string) => {
     const game = GAME_CATALOG.find((g) => g.type === presetType);
+    // The center's own price for this game comes first, then the usual one.
+    const own = stations.find((x: any) => x.stationType === presetType);
+    if (own || game) setPriceForm(toPriceForm(own ?? { hourlyRateInr: game?.hourlyInr, halfHourRateInr: game?.halfHourInr }));
     setStationForm((prev) => ({
       ...prev,
       stationType: presetType,
@@ -761,6 +747,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         todayInr={Number(kpis.todayRevenueInr) || 0}
         unpaidCount={unpaidSlips.length}
         unpaidInr={unpaidSlips.reduce((sum: number, b: any) => sum + dueInr(b), 0)}
+        staff={staff}
       />
 
       <div role="status" aria-live="polite">
@@ -778,8 +765,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         <header className="dashboard-topbar">
           <div className="flex items-center gap-3">
             <div className="text-xs text-zinc-400 flex items-center gap-1.5">
-              <span className="text-orange-400 font-semibold">{center.organization?.name}</span>
-              <span className="text-zinc-600">&gt;</span>
+              <span className={`text-orange-400 font-semibold ${maxCenters > 1 ? "hidden md:inline" : ""}`}>{center.organization?.name}</span>
+              <span className={`text-zinc-600 ${maxCenters > 1 ? "hidden md:inline" : ""}`}>&gt;</span>
               {maxCenters > 1 ? (
                 <div className="flex items-center gap-1.5">
                   <select
@@ -787,7 +774,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     value={center.id}
                     disabled={isPending}
                     onChange={(e) => handleSwitchBranch(e.target.value)}
-                    className="bg-zinc-900 border border-zinc-700 hover:border-orange-500/60 text-white font-semibold rounded-md px-2 py-1 text-xs outline-none cursor-pointer"
+                    className="bg-zinc-900 border border-zinc-700 hover:border-orange-500/60 text-white font-semibold rounded-md px-2 py-1 text-xs outline-none cursor-pointer max-w-[42vw] sm:max-w-none"
                   >
                     {centers.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -795,30 +782,30 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                       </option>
                     ))}
                   </select>
-                  <span className="text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">
+                  <span className="hidden md:inline text-[10px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">
                     {centers.length}/{maxCenters}
                   </span>
                   {centers.length < maxCenters && (
                     <button
                       type="button"
                       onClick={() => setIsAddCenterOpen(true)}
-                      className="text-[11px] font-semibold px-2 py-1 rounded-md bg-orange-500/15 hover:bg-orange-500/25 text-orange-400 border border-orange-500/30 transition cursor-pointer"
+                      className="hidden md:inline-block text-[11px] font-semibold px-2 py-1 rounded-md bg-orange-500/15 hover:bg-orange-500/25 text-orange-400 border border-orange-500/30 transition cursor-pointer"
                     >
                       + Add Center
                     </button>
                   )}
                   <Link
                     href="/center-admin/owner"
-                    className="text-[11px] font-semibold px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition"
+                    className="whitespace-nowrap text-[11px] font-semibold px-2 py-1 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition"
                   >
-                    ← Owner Hub
+                    ← All centers
                   </Link>
                 </div>
               ) : (
                 <span className="text-white font-semibold">{center.name}</span>
               )}
-              <span className="text-zinc-600">&gt;</span>
-              <span className="text-zinc-300">{navLabel(activeNav)}</span>
+              <span className={`text-zinc-600 ${maxCenters > 1 ? "hidden sm:inline" : ""}`}>&gt;</span>
+              <span className={`text-zinc-300 ${maxCenters > 1 ? "hidden sm:inline" : ""}`}>{navLabel(activeNav)}</span>
             </div>
           </div>
 
@@ -865,7 +852,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     <li data-tone="free"><StateGlyph state="ready" /><b>{kpis.readyStations}</b> free</li>
                     <li data-tone="playing"><StateGlyph state="occupied" /><b>{kpis.occupiedStations}</b> playing</li>
                     {kpis.pausedStations > 0 && <li data-tone="paused"><StateGlyph state="paused" /><b>{kpis.pausedStations}</b> paused</li>}
-                    <li data-tone="money"><b>{inr(Number(kpis.todayRevenueInr) || 0)}</b> today</li>
+                    {!staff && <li data-tone="money"><b>{inr(Number(kpis.todayRevenueInr) || 0)}</b> today</li>}
                   </ul>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -908,7 +895,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                       Group bill
                     </button>
                   )}
-                  <button
+                  {!staff && (<button
                     type="button"
                     onClick={() => {
                       setEditingStation(null);
@@ -917,7 +904,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     className="share-btn"
                   >
                     + Add Station
-                  </button>
+                  </button>)}
                 </div>
               </div>
 
@@ -1109,18 +1096,13 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     const free = own.filter((x: any) => x.status === "ready").length;
                     return (
                       <button key={tp} type="button" aria-pressed={typeFilter === tp} onClick={() => setTypeFilter(tp)} style={{ "--game": gameColour(tp) } as import("react").CSSProperties}>
+                        {tp !== "ALL" && <i aria-hidden="true"><GameArt type={tp} /></i>}
                         <strong>{tp === "ALL" ? "All" : tp}</strong>
                         <span>{free} free</span>
                       </button>
                     );
                   })}
                 </nav>
-                <p className="lx-key" aria-label="What the card colours mean">
-                  <span data-state="ready"><StateGlyph state="ready" />Free</span>
-                  <span data-state="occupied"><StateGlyph state="occupied" />Playing</span>
-                  <span data-state="over"><StateGlyph state="over" />Time over</span>
-                  <span data-state="paused"><StateGlyph state="paused" />Paused</span>
-                </p>
                 </>
                 )}
                 {cardLayout === "map" ? (
@@ -1133,7 +1115,9 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                         card={stationCard}
                         onPick={(st: any) => {
                           if (st.status === "ready") setStartStation(st);
-                          else if (st.status === "maintenance") handleToggleMaintenance(st);
+                          else if (st.status === "maintenance") {
+                            if (!staff) handleToggleMaintenance(st);
+                          }
                           else if (st.sessions?.[0]) setDetailSession({ ...st.sessions[0], station: st });
                         }}
                       />
@@ -1146,66 +1130,25 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                       busy={isPending}
                       onStart={(st) => setStartStation(st)}
                       onStop={handleStopSession}
+                      onPause={handlePauseSession}
                       onResume={handleResumeSession}
-                      onAddItem={handleAddDrink}
+                      onMore={(st) => setDetailSession({ ...st.sessions?.[0], station: st })}
+                      onChangeItem={handleChangeItem}
                       onCollect={collectStation}
                     />
                   </>
                 ) : (
-                <ul className="lx-tiles lx-simple">
-                  {[...filteredStations]
+                  <StationList
                     // fixed places: a card never jumps when its state changes
-                    .sort((x: any, y: any) => x.stationType.localeCompare(y.stationType) || x.name.localeCompare(y.name, undefined, { numeric: true }))
-                    .map((st: any) => {
-                      const sess = st.sessions?.[0];
-                      const timers = sess ? computeLiveTimers(sess, nowMs) : null;
-                      const limit = sess && sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;
-                      const left = limit !== null && timers ? limit - timers.activeSeconds : null;
-                      const state: string = st.status === "occupied" && left !== null && left <= 0 ? "over" : st.status;
-                      const charge = sess && timers
-                        ? estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule)
-                        : null;
-                      const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
-                      return (
-                        <li key={st.id} data-state={state}>
-                          <div className="lx-tile-top">
-                            {sess ? (
-                              <button type="button" onClick={() => setDetailSession({ ...sess, station: st })}>
-                                {st.name}
-                              </button>
-                            ) : (
-                              <strong>{st.name}</strong>
-                            )}
-                            <span><StateGlyph state={state} />{words[state] ?? state}</span>
-                          </div>
-                          <div className="lx-tile-time">
-                            {!timers ? (
-                              <b>₹{st.hourlyRateInr}<small> / hour</small></b>
-                            ) : (
-                              <>
-                                <b>{state === "over" ? `+${formatDuration(-(left ?? 0))}` : formatDuration(left !== null ? left : timers.activeSeconds)}</b>
-                                {charge !== null && <small>₹{charge.toLocaleString("en-IN")}</small>}
-                              </>
-                            )}
-                          </div>
-                          <div className="lx-tile-act">
-                            {st.status === "ready" && (
-                              <button type="button" data-kind="main" onClick={() => setStartStation(st)}>Start</button>
-                            )}
-                            {st.status === "occupied" && sess && (
-                              <button type="button" data-kind="main" disabled={isPending} onClick={() => handleStopSession(sess.id)}>End & bill</button>
-                            )}
-                            {st.status === "paused" && sess && (
-                              <button type="button" data-kind="main" disabled={isPending} onClick={() => handleResumeSession(sess.id)}>Resume</button>
-                            )}
-                            {st.status === "maintenance" && (
-                              <button type="button" disabled={isPending} onClick={() => handleToggleMaintenance(st)}>Restore</button>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                </ul>
+                    stations={[...filteredStations].sort((x: any, y: any) => x.stationType.localeCompare(y.stationType) || x.name.localeCompare(y.name, undefined, { numeric: true }))}
+                    card={stationCard}
+                    busy={isPending}
+                    onStart={(st) => setStartStation(st)}
+                    onOpen={(st) => setDetailSession({ ...st.sessions[0], station: st })}
+                    onEnd={handleStopSession}
+                    onResume={handleResumeSession}
+                    onRestore={handleToggleMaintenance}
+                  />
                 )}
                 </>
               )}
@@ -1306,12 +1249,12 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           {/* ========================================================= */}
           {activeNav === "Stations & Rates" && (
             <div>
-              <PageHead title="Stations & prices" hint={`${stations.length} stations. Press Edit to change a name or price.`}>
+              <PageHead title="Stations & prices" hint={`${stations.length} stations. Set the price of each game here.`}>
                 <button
                   type="button"
                   onClick={() => {
                     setEditingStation(null);
-                    setPriceTable({});
+                    setPriceForm(NEW_PRICE);
                     setStationForm({ name: "", stationType: "PS5", hourlyRateInr: 240, halfHourRateInr: 140, specs: "" });
                     setIsStationModalOpen(true);
                   }}
@@ -1320,6 +1263,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   Add station
                 </button>
               </PageHead>
+
+              <PriceList stations={baseStations} onNotify={notify} />
 
               {Array.from(new Set<string>(stations.map((x: any) => x.stationType))).map((type) => (
                 <section key={type} className="mg-group" style={{ ["--game" as string]: gameColour(type) }}>
@@ -1354,7 +1299,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                               type="button"
                               onClick={() => {
                                 setEditingStation(st);
-                                setPriceTable(tableToForm((st as any).playerPriceTable));
+                                setPriceForm(toPriceForm(st));
                                 setStationForm({
                                   name: st.name,
                                   stationType: st.stationType,
@@ -1392,7 +1337,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               ))}
               <RatesPoliciesPanel
                 center={center}
-                rateRules={data.rateRules || []}
+                stations={stations}
                 onNotify={notify}
               />
             </div>
@@ -1446,6 +1391,15 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   </button>
                 </div>
               </form>
+              {admin.role === "center_admin" && (
+                <Card
+                  title="Staff logins"
+                  hint="Give each cashier their own login. They see the floor and billing, not your takings."
+                  action={<Link href="/center-admin/owner?tab=staff" className="mg-btn">Manage staff</Link>}
+                >
+                  {null}
+                </Card>
+              )}
             </div>
           )}
         </main>
@@ -1546,60 +1500,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-zinc-300 font-medium block mb-1">30-Minute Price (₹) *</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={stationForm.halfHourRateInr}
-                    onChange={(e) => setStationForm({ ...stationForm, halfHourRateInr: Number(e.target.value) })}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-300 font-medium block mb-1">Hourly Price (₹) *</label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    value={stationForm.hourlyRateInr}
-                    onChange={(e) => setStationForm({ ...stationForm, hourlyRateInr: Number(e.target.value) })}
-                    className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2.5 text-white"
-                  />
-                </div>
-              </div>
-              <details className="rounded-lg border border-zinc-800 bg-zinc-900/50 px-3 py-2" open={Object.keys(priceTable).length > 0}>
-                <summary className="cursor-pointer text-zinc-300 font-medium">Price by number of players (optional)</summary>
-                <p className="mt-2 text-[11px] text-zinc-500">
-                  For stations like PS5 where 2 players cost more than 1. Leave a row empty to use the prices above. Example: 1 player ₹60 per 30 min, 2 players ₹100.
-                </p>
-                <div className="mt-2 grid grid-cols-[64px_1fr_1fr] gap-2 items-center text-[11px] text-zinc-400">
-                  <span />
-                  <span>30 min (₹)</span>
-                  <span>1 hour (₹)</span>
-                  {[1, 2, 3, 4].map((n) => (
-                    <div key={n} className="contents">
-                      <span className="text-zinc-300 font-medium">{n} player{n > 1 ? "s" : ""}</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={priceTable[n]?.half ?? ""}
-                        onChange={(e) => setPriceTable({ ...priceTable, [n]: { half: e.target.value, hour: priceTable[n]?.hour ?? "" } })}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        value={priceTable[n]?.hour ?? ""}
-                        onChange={(e) => setPriceTable({ ...priceTable, [n]: { half: priceTable[n]?.half ?? "", hour: e.target.value } })}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-lg p-2 text-white"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </details>
+              <PriceEditor game={stationForm.name || "This station"} value={priceForm} onChange={setPriceForm} />
               <div>
                 <label className="text-zinc-300 font-medium block mb-1">Hardware / Table Specs</label>
                 <input
@@ -1642,22 +1543,21 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
         const limit = sess.sessionMode !== "open" && sess.durationMinutes > 0 ? sess.durationMinutes * 60 : null;
         const left = limit !== null ? limit - timers.activeSeconds : null;
         const state: string = station.status === "occupied" && left !== null && left <= 0 ? "over" : station.status;
-        const people = (station as any).perPlayerPricing ? Math.max(1, sess.playerCount ?? 1) : 1;
+        const cost = runningInr(station, sess, center, timers.activeSeconds, timers.pausedSeconds);
         const controllers = Math.max(0, sess.extraControllers ?? 0);
-        const hours = Math.max(1, Math.ceil(timers.activeSeconds / 3600));
         const close = () => setDetailSession(null);
         return (
           <SessionPanel
             stationName={station.name}
-            customerName={sess.customerName}
+            customerName={[sess.customerName, sess.playerCount > 1 ? `${sess.playerCount} players` : "", sess.rateSegments?.at?.(-1)?.priceOption].filter(Boolean).join(" · ")}
             groupName={sess.groupName}
             startedAt={sess.startedAt}
             state={state}
             seconds={left !== null ? Math.abs(left) : timers.activeSeconds}
             timeLabel={state === "over" ? "Over time" : left !== null ? "Time left" : "Played"}
-            playInr={estimateInr(timers.activeSeconds, sess.hourlyRateInr, sess.halfHourRateInr, center.billingRule) * people}
+            playInr={cost.play}
             controllers={controllers}
-            controllerInr={(controllers * ((center as any).extraControllerRatePaise ?? 5000) * hours) / 100}
+            controllerInr={cost.controllers}
             items={sess.billingSlip?.items ?? []}
             advanceInr={(sess.billingSlip?.paidPaise ?? 0) / 100}
             products={products}
@@ -1666,8 +1566,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
             isPending={isPending}
             onClose={close}
             onExtend={() => handleExtendSession(sess.id, 30)}
-            onAddController={() => handleAddController(sess.id)}
-            onAddProduct={(id) => handleAddDrink(sess.id, id)}
+            controllerRateInr={controllerPaise(station, center) / 100}
+            onChangeItem={(id, by) => handleChangeItem(sess.id, id, by)}
             onPause={() => handlePauseSession(sess.id)}
             onResume={() => handleResumeSession(sess.id)}
             onMove={(id) => handleTransferStation(sess.id, id)}

@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { getReportsSummaryAction } from "../actions";
+import { getReportsSummaryAction } from "../client-actions";
 import { BarChart } from "./bar-chart";
 import { CountUp } from "./count-up";
 import { Card, Empty, PageHead } from "./manage-ui";
 
-const rs = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+const rs = (paise: number) => `${paise <= -50 ? "-" : ""}₹${Math.abs(Math.round(paise / 100)).toLocaleString("en-IN")}`;
 const PERIODS = [
   { id: "today", label: "Today" },
   { id: "7d", label: "7 days" },

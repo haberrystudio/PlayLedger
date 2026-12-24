@@ -400,6 +400,9 @@ export class OnboardingService {
           timezone: 'Asia/Kolkata',
           status: 'active',
           billingRule: 'slab_30m',
+          // List price at all hours until the owner turns on busy-hour prices.
+          peakMultiplierPct: 100,
+          weekendMultiplierPct: 100,
           floorPlan: {
             width: 960,
             height: 580,

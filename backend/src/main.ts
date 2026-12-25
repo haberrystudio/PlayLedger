@@ -8,6 +8,7 @@ import { AppValidationPipe } from './common/pipes/app-validation.pipe';
 import { buildCorsOptions } from './config/cors.config';
 import { loadAppEnv } from './config/env.config';
 
+
 async function bootstrap() {
   const env = loadAppEnv();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);

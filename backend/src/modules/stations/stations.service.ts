@@ -6,9 +6,27 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
-import { cleanPlayerPriceTable } from '../pricing/player-price-table';
+import { cleanPlayerPriceTable, validRates } from '../pricing/player-price-table';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
+
+function stationName(value: unknown) {
+  const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  if (!/^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} ._#()&-]{1,50}$/u.test(name))
+    throw new BadRequestException('Use 1–50 characters with letters or numbers and basic punctuation.');
+  return name;
+}
+
+function rate(value: unknown) {
+  if (typeof value !== 'number' || !/^\d+(\.\d{1,2})?$/.test(String(value)))
+    throw new BadRequestException('Enter prices with at most two decimal places.');
+  return Math.round(value * 100);
+}
+
+function checkRates(half: number, hour: number, table: unknown) {
+  if (!validRates(half, hour, table))
+    throw new BadRequestException('Enter ₹1–₹10,00,000 per rate. Hourly price must cover the half hour.');
+}
 
 @Injectable()
 export class StationsService {
@@ -58,7 +76,8 @@ export class StationsService {
       specs?: string;
     };
 
-    const name = input.name?.trim();
+    const name = stationName(input.name);
+    checkRates(rate(input.halfHourRateInr), rate(input.hourlyRateInr), input.playerPriceTable);
     const stationType = input.stationType?.trim();
     const hourlyRateInr = Number(input.hourlyRateInr);
     const halfHourRateInr = Number(input.halfHourRateInr);
@@ -121,7 +140,7 @@ export class StationsService {
           action: 'station.created',
           entityType: 'Station',
           entityId: created.id,
-          details: `Created station "${name}" (${stationType}) — ₹${Math.round(halfHourRateInr)}/30m, ₹${Math.round(hourlyRateInr)}/hr.`,
+          details: `Created station "${name}" (${stationType}) — ₹${halfHourRateInr.toFixed(2)}/30m, ₹${hourlyRateInr.toFixed(2)}/hr.`,
         },
         tx,
       );
@@ -155,9 +174,14 @@ export class StationsService {
     };
 
     const data: Record<string, unknown> = {};
-    if (input.name?.trim()) {
-      data.name = input.name.trim();
-      if (data.name !== station.name) await this.assertNameFree(station.venueId, input.name.trim(), id);
+    if (input.hourlyRateInr !== undefined || input.halfHourRateInr !== undefined || input.playerPriceTable !== undefined) {
+      checkRates(input.halfHourRateInr === undefined ? station.halfHourRatePaise : rate(input.halfHourRateInr),
+        input.hourlyRateInr === undefined ? station.hourlyRatePaise : rate(input.hourlyRateInr), input.playerPriceTable);
+    }
+    if (input.name !== undefined) {
+      const name = stationName(input.name);
+      data.name = name;
+      if (data.name !== station.name) await this.assertNameFree(station.venueId, name, id);
     }
     if (input.stationType?.trim()) data.stationType = input.stationType.trim();
     if (input.floorName?.trim()) data.floorName = input.floorName.trim();

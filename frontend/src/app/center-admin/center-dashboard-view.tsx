@@ -133,9 +133,12 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const clearOptim = () => setOptim({ base: null, map: {} });
   const baseStations = useMemo(
     () =>
-      Object.keys(liveOptim).length
-        ? data.stations.map((s: any) => (liveOptim[s.id] ? { ...s, ...liveOptim[s.id] } : s))
-        : data.stations,
+      data.stations.map((s: any) => ({
+        ...s,
+        hourlyRateInr: s.hourlyRatePaise != null ? s.hourlyRatePaise / 100 : s.hourlyRateInr,
+        halfHourRateInr: s.halfHourRatePaise != null ? s.halfHourRatePaise / 100 : s.halfHourRateInr,
+        ...liveOptim[s.id],
+      })),
     [data.stations, liveOptim],
   );
   const snacks = useSnacks({
@@ -360,8 +363,8 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           durationMinutes: payload.durationMinutes,
           playerCount: payload.playerCount,
           extraControllers: payload.extraControllers,
-          hourlyRateInr: Math.round(rate.hour / 100),
-          halfHourRateInr: Math.round(rate.half / 100),
+          hourlyRateInr: rate.hour / 100,
+          halfHourRateInr: rate.half / 100,
           rateSegments: draft.option ? [{ priceOption: draft.option }] : [],
           billingSlip: paidPaise ? { items: [], paidPaise } : null,
         },
@@ -466,7 +469,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           station: s.name,
           who: sess.customerName,
           group: sess.groupName ?? "",
-          amountInr: Math.round(cost.play + cost.controllers + items - (sess.billingSlip?.paidPaise ?? 0) / 100),
+          amountInr: (cost.play + cost.controllers + items - (sess.billingSlip?.paidPaise ?? 0) / 100),
         };
       }),
     ...billingSlips
@@ -493,7 +496,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
   const unpaidSlips = billingSlips.filter(isUnpaid);
   const dueByStation = new Map<string, number>();
   for (const b of unpaidSlips) dueByStation.set(b.stationName, (dueByStation.get(b.stationName) ?? 0) + dueInr(b));
-  const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const stationCard = (st: any): MapCard => {
     const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused", ready: "Free", maintenance: "Repair" };
@@ -581,7 +584,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
   const handleSettleSlip = async (slipId: string, method: string) => {
     const before = activeSlip;
-    if (before && before.id === slipId) setActiveSlip({ ...before, paymentStatus: "paid", paymentMethod: method });
+    // Show a paid receipt only after the server returns its payment ledger.
     fast(
       async () => {
         const settled = await settleSlipAction(slipId, method, { quiet: true });
@@ -603,6 +606,11 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
 
   const handleSaveStation = (e: React.FormEvent) => {
     e.preventDefault();
+    const name = stationForm.name.trim().replace(/\s+/g, " ");
+    if (!/^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} ._#()&-]{1,50}$/u.test(name))
+      return notify("err", "Use 1–50 characters with letters or numbers and basic punctuation.");
+    if (stations.some((st: FloorStation) => st.id !== editingStation?.id && st.name.trim().toLowerCase() === name.toLowerCase()))
+      return notify("err", "This station name is already in use.");
     const problem = priceProblem(priceForm);
     if (problem) return notify("err", problem);
     const price = fromPriceForm(priceForm);
@@ -610,7 +618,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
       try {
         if (editingStation) {
           await updateStationAction(editingStation.id, {
-            name: stationForm.name,
+            name,
             stationType: stationForm.stationType,
             hourlyRateInr: price.hourlyRatePaise / 100,
             halfHourRateInr: price.halfHourRatePaise / 100,
@@ -620,7 +628,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
           notify("ok", `Updated ${stationForm.name}.`);
         } else {
           await createStationAction({
-            name: stationForm.name,
+            name,
             stationType: stationForm.stationType,
             hourlyRateInr: price.hourlyRatePaise / 100,
             halfHourRateInr: price.halfHourRatePaise / 100,
@@ -958,7 +966,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                     {attnOpen && <ul>
                       {check.map(({ st, sess, kind, text }: any) => (
                         <li key={st.id}>
-                          <strong>{st.name}</strong>
+                          <strong className="min-w-0 truncate" title={st.name}>{st.name}</strong>
                           <span>{text}</span>
                           {kind === "long" ? (
                             <button type="button" onClick={() => snoozeSession(sess.id)}>Still playing</button>
@@ -1282,16 +1290,16 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
                         <li key={st.id} data-off={st.status === "maintenance" ? "" : undefined}>
                           <div className="mg-tile-top">
                             <div>
-                              <b>{st.name}</b>
+                              <b className="block max-w-full truncate" title={st.name}>{st.name}</b>
                               <span>
                                 {st.status === "ready" ? "Free" : st.status === "occupied" ? "Playing" : st.status === "paused" ? "Paused" : "Not in use"}
                                 {st.specs ? ` · ${st.specs}` : ""}
                               </span>
                             </div>
                             <strong>
-                              ₹{st.hourlyRateInr}
+                              {inr(st.hourlyRateInr)}
                               <small>1 hour</small>
-                              <small>₹{st.halfHourRateInr} for 30 min</small>
+                              <small>{inr(st.halfHourRateInr)} for 30 min</small>
                             </strong>
                           </div>
                           <div className="mg-acts">

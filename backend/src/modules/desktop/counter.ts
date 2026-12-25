@@ -63,7 +63,7 @@ export function decide(e: CounterEvent, state: Row): Row {
     const settlement = { paymentMethod: 'cash', paymentStatus: 'paid', paidPaise: bill.totalPaise, paidAt: at };
     const payment = { id, venueId, billId: bill.id, shiftId: bill.shiftId ?? null, paymentMethod: 'cash',
       amountPaise: bill.totalPaise, collectedBy: actorEmail, collectedAt: at };
-    return { before: [bill.totalPaise, bill.paymentStatus], payment, settlement, result: { ...bill, ...settlement } };
+    return { before: [bill.totalPaise, bill.paymentStatus], payment, settlement, result: { ...bill, ...settlement, payments: [...(bill.payments ?? []), payment] } };
   }
   check(t, 'Station missing');
   if (path === 'sessions/start') {

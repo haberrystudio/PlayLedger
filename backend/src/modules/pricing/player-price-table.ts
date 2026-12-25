@@ -41,3 +41,15 @@ export function priceRowFor(raw: unknown, players: number, option = ''): PriceRo
 }
 
 export const hasPriceOption = (raw: unknown, option: string) => Boolean(cleanPlayerPriceTable(raw)?.[OPTION + option]);
+
+/** Validate writes without invalidating older sessions during replay. */
+export function validRates(half: number, hour: number, raw?: unknown) {
+  const valid = (n: number) => Number.isInteger(n) && n >= 100 && n <= 100000000;
+  if (!valid(half) || !valid(hour) || hour < half) return false;
+  if (raw == null) return true;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const rows = Object.entries(raw);
+  const table = cleanPlayerPriceTable(raw);
+  return rows.length === Object.keys(table ?? {}).length && rows.every(([key, row]) =>
+    table?.[key] && valid(row.half) && valid(row.hour) && row.hour >= row.half);
+}

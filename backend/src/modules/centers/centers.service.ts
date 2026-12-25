@@ -118,14 +118,14 @@ export class CentersService {
         // Every bill still to collect, however old: it must not drop off the list behind newer ones.
         where: { venueId, paymentStatus: { in: UNPAID } },
         orderBy: { issuedAt: 'desc' },
-        include: { items: true, payments: true, session: { select: { groupName: true } } },
+        include: { items: true, payments: true, session: { select: { groupName: true, rateSegments: true } } },
       }),
       this.prisma.billingSlip.findMany({
         relationLoadStrategy: 'join',
         where: { venueId, paymentStatus: { notIn: ['merged_into_group', ...UNPAID] } },
         orderBy: { issuedAt: 'desc' },
         take: 60,
-        include: { items: true, payments: true, session: { select: { groupName: true } } },
+        include: { items: true, payments: true, session: { select: { groupName: true, rateSegments: true } } },
       }),
       this.prisma.shift.findFirst({
         relationLoadStrategy: 'join',

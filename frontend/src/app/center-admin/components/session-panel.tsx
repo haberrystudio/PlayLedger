@@ -61,9 +61,9 @@ export function SessionPanel({
 }) {
   const words: Record<string, string> = { over: "Time up", occupied: "Playing", paused: "Paused" };
   const itemsInr = items.reduce((sum, i) => sum + i.totalPaise, 0) / 100;
-  const total = Math.round(playInr + controllerInr + itemsInr);
+  const total = playInr + controllerInr + itemsInr;
   const lines = groupLines(items);
-  const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   return (
     <div className="lx-run-back" onClick={onClose} onKeyDown={(e) => e.key === "Escape" && onClose()}>

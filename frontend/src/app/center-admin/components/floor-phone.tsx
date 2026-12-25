@@ -23,7 +23,7 @@ export interface PhoneProduct {
   category?: string;
 }
 
-const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function FloorPhone({
   stations,

@@ -17,7 +17,7 @@ const GROUPS: [string, string][] = [
   ["other", "Extras"],
 ];
 const groupOf = (p: TileProduct) => (p.category === "drink" || p.category === "snack" ? p.category : "other");
-const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
 export function SnackTiles({
   products,

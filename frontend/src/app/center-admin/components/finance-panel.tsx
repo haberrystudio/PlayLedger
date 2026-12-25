@@ -6,7 +6,7 @@ import { BarChart } from "./bar-chart";
 import { CountUp } from "./count-up";
 import { Card, Empty, PageHead } from "./manage-ui";
 
-const rs = (paise: number) => `${paise <= -50 ? "-" : ""}₹${Math.abs(Math.round(paise / 100)).toLocaleString("en-IN")}`;
+const rs = (paise: number) => `${paise < 0 ? "-" : ""}₹${Math.abs((paise / 100)).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 const PERIODS = [
   { id: "today", label: "Today" },
   { id: "7d", label: "7 days" },

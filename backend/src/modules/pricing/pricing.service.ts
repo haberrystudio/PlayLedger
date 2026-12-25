@@ -5,19 +5,18 @@ import { PrismaService } from '../../database/prisma.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
 import { preview65MinuteRatePaise } from './billing';
-import { cleanPlayerPriceTable } from './player-price-table';
+import { cleanPlayerPriceTable, validRates } from './player-price-table';
 
 /** The price list as sent by the app. Anything that is not a full, positive price is refused, never guessed. */
 function cleanGamePrices(raw: unknown) {
   if (!Array.isArray(raw) || raw.length > 60) throw new BadRequestException('Check the price list and try again.');
   return (raw as Array<Record<string, unknown> | null>).map((g) => {
     const stationType = String(g?.stationType ?? '').trim();
-    const half = Math.round(Number(g?.halfHourRatePaise));
-    const hour = Math.round(Number(g?.hourlyRatePaise));
+    const half = Number(g?.halfHourRatePaise);
+    const hour = Number(g?.hourlyRatePaise);
     const table = cleanPlayerPriceTable(g?.playerPriceTable);
     const sent = Object.keys((g?.playerPriceTable as object | null) ?? {}).length;
-    const fine = (paise: number) => Number.isFinite(paise) && paise > 0 && paise <= 100000000;
-    if (!stationType || !fine(half) || !fine(hour) || Object.keys(table ?? {}).length !== sent) {
+    if (!stationType || !validRates(half, hour, g?.playerPriceTable) || Object.keys(table ?? {}).length !== sent) {
       throw new BadRequestException(`Fill in every price${stationType ? ` for ${stationType}` : ''}.`);
     }
     return { stationType, half, hour, table: table as unknown as Prisma.InputJsonValue | null };

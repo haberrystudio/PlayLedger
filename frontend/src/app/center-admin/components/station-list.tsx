@@ -6,7 +6,7 @@ import GameArt from "./game-art";
 import type { MapCard } from "./floor-map";
 import { priceOptions, pricedPlayers } from "./session-quote";
 
-const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
 export function StationList({
   stations,
@@ -45,11 +45,11 @@ export function StationList({
               </i>
               <div>
                 {sess ? (
-                  <button type="button" className="sl-name" onClick={() => onOpen(st)}>
+                  <button type="button" className="sl-name min-w-0 max-w-full truncate" title={st.name} onClick={() => onOpen(st)}>
                     {st.name}
                   </button>
                 ) : (
-                  <b className="sl-name">{st.name}</b>
+                  <b className="sl-name min-w-0 max-w-full truncate" title={st.name}>{st.name}</b>
                 )}
                 <span>{sess ? who : st.stationType}</span>
               </div>

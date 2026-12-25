@@ -26,7 +26,8 @@ const MAX_OPTIONS = 4;
 const EMPTY: Row = { half: "", hour: "" };
 const toRow = (half: number, hour: number): Row => ({ half: String(half / 100), hour: String(hour / 100) });
 const paise = (rs: string) => Math.round(Number(rs) * 100);
-const filled = (r: Row) => paise(r.half) > 0 && paise(r.hour) > 0;
+const valid = (v: string) => /^\d+(\.\d{1,2})?$/.test(v) && Number(v) >= 1 && Number(v) <= 1000000;
+const filled = (r: Row) => valid(r.half) && valid(r.hour) && Number(r.hour) >= Number(r.half);
 
 export function toPriceForm(station: any): PriceForm {
   const table: Record<string, { half: number; hour: number }> = station.playerPriceTable ?? {};
@@ -43,7 +44,7 @@ export function toPriceForm(station: any): PriceForm {
 /** What is still wrong with these prices, in plain words. Empty when they can be saved. */
 export function priceProblem(f: PriceForm): string {
   const rows = f.byPlayers ? f.players : f.players.slice(0, 1);
-  if (![...rows, ...f.options].every(filled)) return "Fill in every price.";
+  if (![...rows, ...f.options].every(filled)) return "Enter ₹1–₹10,00,000 with up to two decimals. The hour price must cover the half hour.";
   const names = f.options.map((o) => o.name.trim().toLowerCase());
   if (names.some((n) => !n)) return "Give each choice a name, such as With VR.";
   if (new Set(names).size !== names.length) return "Two choices have the same name.";
@@ -64,7 +65,7 @@ export function PriceEditor({ game, value, onChange }: { game: string; value: Pr
   const setOption = (i: number, patch: Partial<PriceForm["options"][number]>) => onChange({ ...value, options: value.options.map((o, n) => (n === i ? { ...o, ...patch } : o)) });
   const money = (label: string, amount: string, set: (v: string) => void) => (
     <span className="pr-rs">
-      <input type="number" inputMode="decimal" min={1} step="any" required aria-label={`${game}, ${label}, rupees`} value={amount} onChange={(e) => set(e.target.value)} />
+      <input type="number" inputMode="decimal" min={1} max={1000000} step="0.01" required aria-label={`${game}, ${label}, rupees`} value={amount} onChange={(e) => set(e.target.value)} />
     </span>
   );
   return (
@@ -93,8 +94,8 @@ export function PriceEditor({ game, value, onChange }: { game: string; value: Pr
               <b>{label}</b>
               {money(`${label}, half hour`, r.half, (half) => setPlayer(i, { half }))}
               {money(`${label}, 1 hour`, r.hour, (hour) => setPlayer(i, { hour }))}
-              {value.byPlayers && i > 0 && i === rows.length - 1 ? (
-                <button type="button" className="pr-x" aria-label={`Remove ${label}`} onClick={() => onChange({ ...value, players: value.players.slice(0, -1), byPlayers: value.players.length > 2 })}>
+              {value.byPlayers && i > 0 ? (
+                <button type="button" className="pr-x" aria-label={`Remove ${label}`} onClick={() => onChange({ ...value, players: value.players.filter((_, n) => n !== i), byPlayers: value.players.length > 2 })}>
                   ✕
                 </button>
               ) : (

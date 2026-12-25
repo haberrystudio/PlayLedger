@@ -40,7 +40,7 @@ export function sessionRates(station: any, center: any, players: number, at: num
 function priceForMinutes(seconds: number, hour: number, half: number) {
   const rem = seconds % 3600;
   const part = rem <= 1800 ? (rem / 1800) * half : half + ((rem - 1800) / 1800) * (Math.max(hour, half) - half);
-  return Math.max(100, Math.round((Math.floor(seconds / 3600) * hour + part) / 100) * 100);
+  return Math.max(100, Math.round(Math.floor(seconds / 3600) * hour + part));
 }
 
 function playPaise(seconds: number, hour: number, half: number, rule: string, graceMinutes: number) {

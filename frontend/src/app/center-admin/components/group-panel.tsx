@@ -37,7 +37,7 @@ export function GroupPanel({
   const chosen = rows.filter((r) => ids.includes(r.id));
   const total = chosen.reduce((sum, r) => sum + r.amountInr, 0);
   const ending = chosen.filter((r) => r.kind === "running").length;
-  const rupees = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  const rupees = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const toggle = (id: string) => setIds((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id]));
 
   return (

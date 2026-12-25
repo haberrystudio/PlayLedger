@@ -31,7 +31,7 @@ export class BillingService {
       where: { venueId: principal.venueId, paymentStatus: { not: 'merged_into_group' } },
       orderBy: { issuedAt: 'desc' },
       take: 100,
-      include: { items: true, payments: true },
+      include: { items: true, payments: true, session: { select: { rateSegments: true } } },
     });
   }
 
@@ -40,7 +40,7 @@ export class BillingService {
       where: { id },
       include: {
         venue: { select: { name: true, address: true, phone: true, email: true } },
-        session: { select: { pauseLogs: true } },
+        session: { select: { pauseLogs: true, rateSegments: true } },
         items: true,
         payments: true,
       },
@@ -66,7 +66,7 @@ export class BillingService {
   private async recomputeBillTotals(tx: any, billId: string, taxRatePercent: number) {
     const bill = await tx.billingSlip.findUnique({
       where: { id: billId },
-      include: { items: true, payments: true },
+      include: { items: true, payments: true, session: { select: { rateSegments: true } } },
     });
     if (!bill) throw new NotFoundException('Bill not found.');
 
@@ -112,7 +112,7 @@ export class BillingService {
         paymentStatus,
         ...(paymentStatus === 'paid' && !bill.paidAt ? { paidAt: new Date() } : {}),
       },
-      include: { items: true, payments: true },
+      include: { items: true, payments: true, session: { select: { rateSegments: true } } },
     });
   }
 
@@ -436,7 +436,7 @@ export class BillingService {
     if (!bill) throw new NotFoundException('Billing slip not found');
     this.access.assertSameCenter(bill.venueId, principal);
     if (bill.paymentStatus === 'paid') {
-      return bill;
+      return this.getSlip(id, principal);
     }
 
     const input = (body || {}) as { paymentMethod?: string };
@@ -484,7 +484,7 @@ export class BillingService {
       run: async () => {
         const bill = await this.prisma.billingSlip.findUnique({
           where: { id: billId },
-          include: { items: true, payments: true },
+          include: { items: true, payments: true, session: { select: { rateSegments: true } } },
         });
         if (!bill) throw new NotFoundException('Bill not found.');
         this.access.assertSameCenter(bill.venueId, principal);

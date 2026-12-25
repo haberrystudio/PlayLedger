@@ -1,6 +1,7 @@
 "use client";
 
 import { groupLines } from "../use-snacks";
+import { createPortal } from "react-dom";
 import { useState } from "react";
 
 interface BillingSlipModalProps {
@@ -29,8 +30,29 @@ export function playedText(totalSeconds: number) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-const inr = (n: unknown) => `₹${Number(n || 0).toLocaleString("en-IN")}`;
+const inr = (n: unknown) => `₹${Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const clock = (d: unknown) => new Date(d as string).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+function amount(slip: any, key: string) {
+  return (slip[key + "Paise"] ?? Math.round((slip[key + "Inr"] ?? 0) * 100)) / 100;
+}
+
+function rates(slip: any): string[] {
+  const segments = slip.session?.rateSegments;
+  return Array.isArray(segments) ? segments.map(segment =>
+    [segment.stationName, inr(segment.halfHourRatePaise / 100) + " / 30 min", inr(segment.hourlyRatePaise / 100) + " / hour"].filter(Boolean).join(" · ")
+  ) : [];
+}
+
+function paymentRows(slip: any) {
+  return [...(slip.payments ?? [])]
+    .sort((a, b) => Date.parse(a.collectedAt) - Date.parse(b.collectedAt))
+    .map(p => ({
+      label: [p.isRefund ? "Refund" : "Payment", String(p.paymentMethod).toUpperCase(),
+        p.collectedAt && new Date(p.collectedAt).toLocaleString("en-IN")].filter(Boolean).join(" · "),
+      value: inr((p.isRefund ? -1 : 1) * p.amountPaise / 100),
+    }));
+}
 
 /** Everything on the bill, play time first. */
 function billLines(slip: any) {
@@ -45,12 +67,19 @@ export function buildBillText(slip: any, center: any) {
     if (slip.activeSeconds > 0) lines.push(`Played: ${playedText(slip.activeSeconds)}`);
     lines.push("");
   }
-  for (const it of billLines(slip)) lines.push(`${it.description}${it.quantity > 1 ? ` x${it.quantity}` : ""}: ${inr(Math.round(it.totalPaise / 100))}`);
+  if (slip.issuedAt) lines.push(new Date(slip.issuedAt).toLocaleString("en-IN"));
+  if (center?.phone) lines.push(center.phone);
+  lines.push(...rates(slip));
+  if (slip.pausedSeconds > 0) lines.push("Paused: " + playedText(slip.pausedSeconds));
+  if (!slip.items?.length) lines.push("Play time: " + inr(amount(slip, "subtotal")));
+  for (const it of billLines(slip)) lines.push(`${it.description}${it.quantity > 1 ? ` x${it.quantity}` : ""}: ${inr(it.totalPaise / 100)}`);
   if (slip.discountPaise > 0) lines.push(`Discount: -${inr(slip.discountPaise / 100)}`);
-  if (slip.taxInr > 0) lines.push(`GST: ${inr(slip.taxInr)}`);
-  lines.push("", `*Total: ${inr(slip.totalInr)}*`);
-  if (slip.paymentStatus === "partial") lines.push(`Advance paid: ${inr(slip.paidPaise / 100)}`, `*Left to pay: ${inr(slip.totalInr - slip.paidPaise / 100)}*`);
-  else lines.push(slip.paymentStatus === "paid" ? `Paid by ${String(slip.paymentMethod).toUpperCase()}. Thank you!` : "Payment pending.");
+  if (amount(slip, "tax") > 0) lines.push(`GST: ${inr(amount(slip, "tax"))}`);
+  lines.push("", `*Total: ${inr(amount(slip, "total"))}*`);
+  for (const row of paymentRows(slip)) lines.push(row.label + ": " + row.value);
+  const net = ((slip.paidPaise ?? 0) - (slip.refundedPaise ?? 0)) / 100;
+  lines.push("Net paid: " + inr(net), "Balance: " + inr(Math.max(0, amount(slip, "total") - (slip.paidPaise ?? 0) / 100)));
+  lines.push(String(slip.paymentStatus).toUpperCase());
   return lines.join("\n");
 }
 
@@ -70,19 +99,33 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
 
   const isGroup = slip.billType === "group";
   const paid = slip.paymentStatus === "paid";
+  const refunded = slip.paymentStatus === "refunded";
   const items: any[] = slip.items ?? [];
-  const paidInr = (slip.paidPaise || 0) / 100;
-  const dueInr = Math.max(0, slip.totalInr - paidInr);
+  const paidInr = ((slip.paidPaise || 0) - (slip.refundedPaise || 0)) / 100;
+  const dueInr = Math.max(0, amount(slip, "total") - (slip.paidPaise ?? 0) / 100);
   const changePaise = paid ? Math.max(0, (slip.paidPaise || 0) - (slip.refundedPaise || 0) - (slip.totalPaise || 0)) : 0;
-  const hasRates = Number(slip.hourlyRateInr) > 0 || Number(slip.halfHourRateInr) > 0;
+
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md print:static print:bg-white print:p-0">
+      {typeof document !== "undefined" && createPortal(
+        <div className="selected-receipt" style={{display: "none"}}>
+          <style>{`@media print {
+            body:has(> .selected-receipt) > :not(.selected-receipt) { display:none !important }
+            html:has(.selected-receipt), body:has(.selected-receipt), body > .selected-receipt {
+              display:block !important; position:static !important; height:auto !important;
+              width:auto !important; overflow:visible !important; background:white !important;
+              color:black !important; margin:0 !important; padding:0 !important;
+            }
+            .selected-receipt { white-space:pre-wrap; overflow-wrap:anywhere; font:11pt/1.6 sans-serif; }
+          }`}</style>
+          {buildBillText(slip, center).replaceAll("*", "")}
+        </div>, document.body)}
       <div className="max-h-[94vh] w-full max-w-md overflow-y-auto rounded-[28px] border border-white/10 bg-[#131313] p-6 text-sm shadow-[0_40px_100px_-30px_rgba(0,0,0,0.95)] print:max-h-none print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none print:[&_*]:!text-black">
         {/* Top: who and which bill */}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-base font-bold text-white">{center?.name}</p>
+            <p className="break-words text-base font-bold text-white">{center?.name}</p>
             <p className="mt-0.5 text-xs text-zinc-500">
               Bill {slip.slipNumber}
               {center?.phone ? ` · ${center.phone}` : ""}
@@ -103,14 +146,14 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
         {/* The one number that matters */}
         <div className="mt-6 text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-zinc-500">Total</p>
-          <p className="mt-1 text-6xl font-extrabold leading-none tracking-tight text-white tabular-nums">{inr(slip.totalInr)}</p>
+          <p className="mt-1 text-6xl font-extrabold leading-none tracking-tight text-white tabular-nums">{inr(amount(slip, "total"))}</p>
           <span
             className={`mt-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-bold ${
               paid ? "bg-emerald-400/12 text-emerald-300" : "bg-amber-400/12 text-amber-300"
             }`}
           >
             <span className={`h-2 w-2 rounded-full ${paid ? "bg-emerald-400" : "bg-amber-400"}`} />
-            {paid ? `Paid by ${String(slip.paymentMethod).toUpperCase()}` : "Waiting for payment"}
+            {refunded ? "Refunded" : paid ? "Paid" : slip.paymentStatus === "partial" ? "Partially paid" : "Payment pending"}
           </span>
         </div>
 
@@ -118,10 +161,10 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
         {!isGroup && (
           <div className="mt-6 flex items-center justify-between gap-4 rounded-2xl bg-white/[0.04] px-4 py-3">
             <div className="min-w-0">
-              <p className="truncate font-bold text-white">
+              <p className="break-words font-bold text-white">
                 {slip.stationName} <span className="font-medium text-zinc-500">· {slip.stationType}</span>
               </p>
-              <p className="truncate text-xs text-zinc-400">{slip.customerName}</p>
+              <p className="break-words text-xs text-zinc-400">{slip.customerName}</p>
             </div>
             <p className="shrink-0 text-right text-xs text-zinc-400">
               {clock(slip.startedAt)} – {clock(slip.endedAt)}
@@ -137,24 +180,23 @@ export function BillingSlipModal({ slip, center, isPending, onClose, onSettle, o
               <Row
                 key={it.id}
                 label={`${it.description}${it.quantity > 1 ? ` × ${it.quantity}` : ""}`}
-                value={inr(Math.round(it.totalPaise / 100))}
+                value={inr(it.totalPaise / 100)}
               />
             ))
           ) : (
-            <Row label="Play time" value={inr(slip.subtotalInr)} />
+            <Row label="Play time" value={inr(amount(slip, "subtotal"))} />
           )}
           {!isGroup && Number(slip.pausedSeconds) > 0 && <Row label="Paused, not charged" value={playedText(slip.pausedSeconds)} tone="warn" />}
-          {!isGroup && hasRates && (
-            <Row label={slip.billingRule === "pro_rata" ? "Rate (charged by the minute)" : "Rate"} value={`${inr(slip.hourlyRateInr)} / hour`} />
-          )}
+          {rates(slip).map((value, i) => <Row key={i} label="Rate" value={value} />)}
           {Number(slip.discountPaise) > 0 && <Row label="Discount" value={`-${inr(slip.discountPaise / 100)}`} />}
-          {Number(slip.taxInr) > 0 && <Row label="GST" value={inr(slip.taxInr)} />}
-          {paidInr > 0 && (!paid || changePaise > 0) && <Row label="Advance paid" value={inr(paidInr)} />}
-          {paidInr > 0 && !paid && <Row label="Left to pay" value={inr(dueInr)} />}
+          {Number(amount(slip, "tax")) > 0 && <Row label="GST" value={inr(amount(slip, "tax"))} />}
+          {paymentRows(slip).map((row, i) => <Row key={i} {...row} />)}
+          <Row label="Net paid" value={inr(paidInr)} />
+          <Row label="Balance" value={inr(dueInr)} />
         </div>
 
         {/* Take the money */}
-        {!paid && (
+        {!paid && !refunded && (
           <div className="mt-5 print:hidden">
             <div className="grid grid-cols-3 gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1" role="group" aria-label="Payment method">
               {(["upi", "cash", "card"] as const).map((m) => (

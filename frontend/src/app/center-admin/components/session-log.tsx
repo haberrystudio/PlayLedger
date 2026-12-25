@@ -28,7 +28,7 @@ export function SessionLog({ sessions }: { sessions: any[] }) {
                     <td>{s.endedAt ? time(s.endedAt) : "-"}</td>
                     <td>{s.playerCount ?? 1}</td>
                     <td><span className="lx-state" data-state={s.status}>{WORDS[s.status] ?? s.status}</span></td>
-                    <td>{s.billingSlip ? `₹${Math.round(s.billingSlip.totalPaise / 100).toLocaleString("en-IN")}` : "-"}</td>
+                    <td>{s.billingSlip ? `₹${(s.billingSlip.totalPaise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}` : "-"}</td>
                   </tr>
                 ))}
               </tbody>

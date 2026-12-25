@@ -6,7 +6,7 @@ import { Card, Empty, Field, PageHead } from "./manage-ui";
 
 const CATEGORIES = ["Rent", "Salary", "Electricity", "Internet", "Stock", "Repair", "Other"];
 const PAID_BY = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["bank", "Bank"]];
-const rs = (paise: number) => `${paise <= -50 ? "-" : ""}₹${Math.abs(Math.round(paise / 100)).toLocaleString("en-IN")}`;
+const rs = (paise: number) => `${paise < 0 ? "-" : ""}₹${Math.abs((paise / 100)).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 const today = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 const day = (v: string) => new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 

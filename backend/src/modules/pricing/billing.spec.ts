@@ -80,14 +80,20 @@ describe('computeDurationChargePaise', () => {
     for (let m = 1; m <= 200; m += 1) {
       const now = pool(m, rule);
       expect(now).toBeGreaterThanOrEqual(last);
-      expect(Number.isInteger(now)).toBe(true);
+      expect(Number.isInteger(computeDurationChargePaise(m * 60, 17000, 9000, rule, 5))).toBe(true);
       last = now;
     }
   });
 
   it('charges by the minute between the half hour and the hour', () => {
-    expect(pool(40, 'pro_rata')).toBe(117);
+    expect(pool(40, 'pro_rata')).toBe(116.67);
     expect(pool(15, 'pro_rata')).toBe(45);
     expect(pool(65, 'pro_rata')).toBe(170); // 5 free minutes
   });
+});
+
+it.each(['slab_30m', 'slab_15m', 'pro_rata'])('keeps paise at exact boundaries for %s', rule => {
+  expect(computeDurationChargePaise(1800, 1040, 330, rule)).toBe(330);
+  expect(computeDurationChargePaise(3600, 1040, 330, rule)).toBe(1040);
+  expect(computeDurationChargePaise(5400, 1040, 330, rule)).toBe(1370);
 });

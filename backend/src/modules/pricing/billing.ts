@@ -106,7 +106,7 @@ function withoutGrace(seconds: number, graceSeconds: number): number {
 
 /**
  * The price of exactly this much time. 30 minutes costs the half hour price and 60 minutes the hour price;
- * time in between moves evenly from one to the other, so playing longer never costs less. Whole rupees only.
+ * time in between moves evenly from one to the other, so playing longer never costs less. Round once to the nearest paise.
  */
 function priceForMinutes(seconds: number, hourPaise: number, halfPaise: number): number {
   const rem = seconds % 3600;
@@ -115,7 +115,7 @@ function priceForMinutes(seconds: number, hourPaise: number, halfPaise: number):
       ? (rem / 1800) * halfPaise
       : halfPaise + ((rem - 1800) / 1800) * (Math.max(hourPaise, halfPaise) - halfPaise);
   const paise = Math.floor(seconds / 3600) * hourPaise + part;
-  return Math.max(100, Math.round(paise / 100) * 100);
+  return Math.max(100, Math.round(paise));
 }
 
 export function computeDurationChargePaise(

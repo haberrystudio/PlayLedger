@@ -26,7 +26,7 @@ interface CounterPosPanelProps {
 }
 
 function fmtRs(paise: number) {
-  const digits = paise % 100 ? 2 : 0; // ₹230, but ₹225.67
+  const digits = 2;
   return `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
@@ -98,7 +98,7 @@ export function CounterPosPanel({
   const groupIds = tickedIds.filter((id) => awaitingBills.some((b) => b.id === id));
 
   const duePaise = activeBill
-    ? activeBill.totalPaise || (activeBill.totalInr || 0) * 100
+    ? activeBill.totalPaise ?? (activeBill.totalInr || 0) * 100
     : 0;
   const paidPaise = activeBill ? activeBill.paidPaise || 0 : 0;
   const remainingPaise = Math.max(0, duePaise - paidPaise);
@@ -231,7 +231,7 @@ export function CounterPosPanel({
   const games = Array.from(new Set(stations.map((x: any) => x.stationType as string)));
   const gameOf = (bill: any): string =>
     stations.find((x: any) => x.name === bill.stationName)?.stationType || bill.stationName || "Counter shop";
-  const totalOf = (b: any) => b.totalPaise || (b.totalInr || 0) * 100;
+  const totalOf = (b: any) => b.totalPaise ?? (b.totalInr || 0) * 100;
   const toCollectPaise = awaitingBills.reduce((sum, b) => sum + Math.max(0, totalOf(b) - (b.paidPaise || 0)), 0);
   const query = search.trim().toLowerCase();
   const visibleBills = bills.filter((b) => {

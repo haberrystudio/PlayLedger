@@ -399,7 +399,7 @@ export function FloorMap({
                   <div className="bd">
                     <div className="tn">
                       <KindIcon kind={kind} />
-                      {st.name}
+                      <span className="min-w-0 truncate" title={st.name}>{st.name}</span>
                     </div>
                     <div className="tt num" suppressHydrationWarning>{info.tt}</div>
                     <div className="ta num" suppressHydrationWarning>{info.over && info.amount ? `${info.amount} so far` : info.ta}</div>

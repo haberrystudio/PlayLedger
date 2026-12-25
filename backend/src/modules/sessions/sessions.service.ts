@@ -552,7 +552,7 @@ export class SessionsService {
         where: { id: sessionId },
         include: {
           station: true,
-          billingSlip: { include: { items: true } },
+          billingSlip: { include: { items: true, payments: true } },
         },
       });
     });
@@ -927,7 +927,7 @@ export class SessionsService {
           include: {
             station: true,
             venue: true,
-            billingSlip: { include: { items: true } },
+            billingSlip: { include: { items: true, payments: true } },
           },
         });
         if (!existing) throw new NotFoundException('Session not found.');
@@ -1053,7 +1053,7 @@ export class SessionsService {
                 issuedBy: principal.email,
                 saleDate: existing.startedAt,
               },
-              include: { items: true },
+              include: { items: true, payments: true },
             });
           } else {
             bill = await tx.billingSlip.update({
@@ -1082,7 +1082,7 @@ export class SessionsService {
                 paymentStatus,
                 ...(paymentStatus === 'paid' ? { paidAt: endedAt } : {}),
               },
-              include: { items: true },
+              include: { items: true, payments: true },
             });
             // Fully covered by the advance: this is the moment the visit counts, as when a bill is collected.
             if (paymentStatus === 'paid' && paidPaise > 0 && existing.customerId) {
@@ -1156,7 +1156,7 @@ export class SessionsService {
           });
 
           // Read again: the play and controller lines were added after the bill was saved.
-          const billingSlip = await tx.billingSlip.findUniqueOrThrow({ where: { id: bill.id }, include: { items: true } });
+          const billingSlip = await tx.billingSlip.findUniqueOrThrow({ where: { id: bill.id }, include: { items: true, payments: true, session: { select: { rateSegments: true } } } });
           return { session: updatedSession, billingSlip };
         });
 

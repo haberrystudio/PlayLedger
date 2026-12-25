@@ -18,7 +18,7 @@ for (const name of ['package.json','package-lock.json','tsconfig.json','public',
   if (!fs.existsSync(path.join(web,name))) continue;
   fs.cpSync(path.join(web,name),path.join(stage,name),{recursive:true,filter:p=>{
     const r=path.relative(web,p).split(path.sep).join('/');
-    return !/^src\/app\/(?!center-admin(?:\/|$)|[^/]+\.[^/]+$)/.test(r) && !['src/app/page.tsx','src/app/route.ts','src/proxy.ts','src/middleware.ts'].includes(r);
+    return !/^src\/app\/(?!(?:center-admin|_landing)(?:\/|$)|[^/]+\.[^/]+$)/.test(r) && !['src/app/page.tsx','src/app/route.ts','src/proxy.ts','src/middleware.ts'].includes(r);
   }});
 }
 const cfg = read('next.config.ts').replace('const nextConfig: NextConfig = {','const nextConfig: NextConfig = { output: "standalone", outputFileTracingRoot: process.cwd(),');
@@ -42,28 +42,32 @@ write('src/app/center-admin/actions.ts',read('src/app/center-admin/actions.ts').
 // Install the counter panel only in the staged Windows renderer.
 const center = 'src/app/center-admin/';
 copy('counter-tools.tsx',path.join(stage,center,'counter-tools.tsx'));
-for (const staff of [false,true]) {
-  const file = center + (staff ? 'staff/staff-view.tsx' : 'center-dashboard-view.tsx');
+// Both staff and owners now render CenterDashboardView.
+{
+  const file = center + 'center-dashboard-view.tsx';
   const original = read(file);
   const panel = `<CounterTools
-    stations={stations} busy={isPending} starting={!!startStation} slip={activeSlip}
-    blocked={${staff ? 'false' : '!!(detailSession || isStationModalOpen || groupPicked || isAddCenterOpen)'}}
+    stations={stations} busy={isPending || inflight > 0 || snacks.saving} starting={!!startStation} slip={activeSlip}
+    blocked={!!(detailSession || isStationModalOpen || groupPicked || isAddCenterOpen)}
     start={setStartStation} cancelStart={() => setStartStation(null)}
     closeSlip={() => setActiveSlip(null)} cash={handleSettleSlip}
-    pause={${staff ? 'handlePause' : 'handlePauseSession'}}
-    resume={${staff ? 'handleResume' : 'handleResumeSession'}}
-    stop={${staff ? 'handleStop' : 'handleStopSession'}}
-    floor={() => ${staff ? 'setTab("desk")' : 'setActiveNav("Live Floor")'}}
-    bills={() => ${staff ? 'setTab("slips")' : 'setActiveNav("Counter POS")'}}
+    pause={handlePauseSession}
+    resume={handleResumeSession}
+    stop={handleStopSession}
+    floor={() => setActiveNav("Live Floor")}
+    bills={() => setActiveNav("Billing")}
   />`;
   const result = original
     .replace('"use client";','"use client";\nimport { CounterTools } from "@/app/center-admin/counter-tools";')
-    .replace('<main className=',panel + '\n<main className=')
-    .replace('<form onSubmit={handleStartSession}', '<form data-counter-start="" onSubmit={handleStartSession}');
-  if (!result.includes('import { CounterTools }') || !result.includes(panel) || !result.includes('data-counter-start'))
+    .replace('<main className=',panel + '\n<main className=');
+  if (!result.includes("import { CounterTools }") || !result.includes(panel))
     throw Error('Update counter integration for ' + file);
   write(file,result);
 }
+const startFile = center + 'components/start-session.tsx';
+const startSource = read(startFile);
+if (startSource.split('<form').length !== 2) throw Error('Expected one start-session form');
+write(startFile, startSource.replace('<form', '<form data-counter-start=""'));
 const slip = center+'components/billing-slip-modal.tsx';
 write(slip,read(slip).replace('window.print()', 'window.counterStatus?.print()'));
 const finance = 'src/app/center-admin/components/finance-panel.tsx';

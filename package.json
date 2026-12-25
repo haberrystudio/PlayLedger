@@ -1,0 +1,12 @@
+{
+  "name": "playledger",
+  "private": true,
+  "scripts": {
+    "setup": "npm install && npm ci --prefix backend && npm ci --prefix frontend && npm ci --prefix desktop && node desktop/dev-config.cjs",
+    "predev": "node desktop/dev-config.cjs",
+    "dev": "concurrently --kill-others --names api,web,counter \"npm --prefix desktop run api:dev\" \"npm --prefix frontend run dev\" \"npm --prefix desktop run dev\""
+  },
+  "devDependencies": {
+    "concurrently": "9.2.1"
+  }
+}

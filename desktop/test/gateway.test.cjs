@@ -111,3 +111,72 @@ test('service outage, ordered automatic replay, conflict and retry without losin
   assert.equal(events[2].path,'slips/b/settle');
   assert.deepEqual(events[2].body,{paymentMethod:'cash'});
 });
+
+test('local-first PIN restart restores station and split payment without a network call',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'local-first-'));
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  const config={file:join(dir,'test.sqlite'),api:'http://localhost:5000',publicKey,localFirst:true,managed:true,
+    version:'test',status:()=>{},safeStorage:{isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()}};
+  const original=global.fetch, auth='Bearer authorized';
+  let gateway=createGateway(config),calls=0;
+  t.after(()=>{global.fetch=original;gateway.close();rmSync(dir,{recursive:true,force:true});});
+  global.fetch=async url=>{
+    if(url.pathname.endsWith('/lease')){
+      const issued=Date.now();
+      const payload=JSON.stringify({adminId:'a',venueId:'v',machine:gateway.machine,issued,expires:issued+86400000,protocol:2});
+      return Response.json({payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')});
+    }
+    return Response.json({admin:{id:'a',email:'test@example.org',permissions:['station:manage','billing:collect']},
+      center:{id:'v'},kpis:{},openShift:{id:'s'},stations:[],products:[],
+      billingSlips:[{id:'b',paymentStatus:'unpaid',issuedAt:'2025-01-01',totalPaise:15000,paidPaise:0}]});
+  };
+  await gateway.run('dashboard',auth,'GET');
+  assert.equal(await gateway.enroll('123456',auth),true);
+  global.fetch=async()=>{calls++;throw Error('offline');};
+  const send=(path,data)=>gateway.run(path,auth,'POST',JSON.stringify(data));
+  const station={name:'Pool 1',stationType:'Pool',hourlyRateInr:150.25,halfHourRateInr:90};
+  assert.ok((await send('stations',station)).ok);
+  assert.equal((await send('stations',station)).status,409);
+  const cash=()=>gateway.run('bills/b/payments',auth,'POST',JSON.stringify({payments:[{method:'cash',amountPaise:5000}]}),'payment-request');
+  assert.ok((await cash()).ok);
+  assert.ok((await cash()).ok);
+  assert.ok((await send('slips/b/settle',{paymentMethod:'upi'})).ok);
+  const backup=await gateway.backup();
+  assert.ok(require('node:fs').existsSync(backup));
+  gateway.close();
+  gateway=createGateway(config);
+  assert.equal(await gateway.unlock('555555'),undefined);
+  assert.equal(await gateway.unlock('123456'),auth);
+  assert.ok((await cash()).ok);
+  const d=await (await gateway.run('dashboard',auth,'GET')).json();
+  assert.equal(d.stations[0].hourlyRatePaise,15025);
+  assert.equal(d.openShift.currentCashPaise,5000);
+  assert.equal(d.openShift.totalUpiPaise,10000);
+  assert.equal(d.billingSlips[0].paymentStatus,'paid');
+  assert.equal(d.billingSlips[0].payments.length,2);
+  assert.equal(gateway.history().length,3);
+  assert.equal(calls,0);
+});
+
+test('legacy encrypted state migrates with its outbox and a readable pre-migration backup',t=>{
+  const {DatabaseSync}=require('node:sqlite');
+  const {localStore}=require('../local-store.cjs');
+  const fs=require('node:fs');
+  const dir=mkdtempSync(join(tmpdir(),'migration-'));
+  const file=join(dir,'counter.sqlite');
+  const db=new DatabaseSync(file);
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const scope='a'.repeat(64);
+  const data={dashboard:{stations:[{id:'ps5'}]},queue:[{event:{id:'pending'}}]};
+  db.exec('CREATE TABLE records (k TEXT PRIMARY KEY,v BLOB NOT NULL)');
+  db.prepare('INSERT INTO records VALUES(?,?)').run(scope,Buffer.from(JSON.stringify(data)));
+  const storage={encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()};
+  const store=localStore(db,file,storage);
+  assert.deepEqual(store.read(scope).dashboard,data.dashboard);
+  assert.equal(store.read(scope).queue[0].event.id,'pending');
+  const backupDir=file+'.backups';
+  const before=new DatabaseSync(join(backupDir,fs.readdirSync(backupDir)[0]),{readOnly:true});
+  try { assert.deepEqual(JSON.parse(Buffer.from(before.prepare('SELECT v FROM records').get().v)),data); }
+  finally {before.close();}
+  assert.equal(localStore(db,file,storage).read(scope).queue.length,1);
+});

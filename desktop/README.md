@@ -2,6 +2,18 @@
 
 This branch packages the existing Next.js game-center pages, including center staff, center owner and center admin, in Electron. The build copies the center routes, root layout, fonts, styles and shared frontend code into an isolated build directory. It excludes the super-admin route tree. The desktop bridge accepts only center API paths. The normal web build is unchanged.
 
+## Using the offline counter
+
+Build once with the updated API and desktop code. In development, run npm run dev from the repository root. Close any previous Electron window first. Wait for Online · synced, then use Counter → Set offline PIN and choose 6–12 digits. A Windows user profile has one enrolled operator per API. Use Ctrl+Shift+L to lock. Signing out removes the PIN for that operator. A new online login is needed to change operators or renew expired cloud credentials.
+
+After the first build, npm run counter from the root launches only the local app. The installed Windows app can open directly. The development API must run again for sync. Keep the original signing key and Windows profile. Do not copy credentials to other devices. Test with a dedicated development center. For a single center use one offline writer, since competing updates can require reconciliation.
+
+F7 shows pending and failed operations. Reconnect and let the original counter sync before changing computers. Never re-enter a payment because its acknowledgement is missing. If access expires, sign in online with the same account. Authorization lasts through the subscription end, followed by up to 72 hours for resuming and finishing existing sessions only. Suspensions take effect on reconnect.
+
+Counter → Back up local data writes a consistent SQLite snapshot next to the local database in counter.sqlite.backups. Automatic snapshots run every six hours while the app is open and before schema migration. Keep a separate protected copy for disaster recovery. These backups are bound to Windows secure storage. Never overwrite the active database or discard its WAL, pending events or keys during recovery. Use an isolated copy on the original Windows profile and reconcile pending payments before any restore.
+
+Local reporting covers available counter data only. Remote history, account administration, online payment verification, staff PIN overrides, linked-customer play and booking check-in require connectivity. Manual card and UPI entries record operator declarations only.
+
 ## Local development on Windows
 
 Use Node 24 LTS and CMD in the repository root. You need the existing backend development environment (including a development DATABASE_URL) and a game-center account with a current subscription. The desktop additions use existing tables. Check for pending migrations against the development database before starting the backend. Do not give customers a database URL.

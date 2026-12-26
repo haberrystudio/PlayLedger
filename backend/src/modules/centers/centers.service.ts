@@ -91,7 +91,7 @@ export class CentersService {
             where: { status: { in: ['active', 'paused'] } },
             orderBy: { startedAt: 'desc' },
             take: 1,
-            include: { billingSlip: { include: { items: true } } },
+            include: { billingSlip: { include: { items: true, payments: true } } },
           },
         },
       }),

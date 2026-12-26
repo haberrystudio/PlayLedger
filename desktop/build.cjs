@@ -3,13 +3,13 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const web = path.resolve('../frontend');
 const stage = path.resolve('stage');
-const out = path.resolve('renderer');
+const out = path.join(stage,'prepared-renderer');
 const copy = (a,b) => fs.cpSync(a,b,{recursive:true});
 const write = (file, content) => fs.writeFileSync(path.join(stage,file),content);
 const read = file => fs.readFileSync(path.join(web,file),'utf8');
 if (!fs.existsSync('config.json')) fs.writeFileSync('config.json',JSON.stringify({api:'http://127.0.0.1:5000'}));
 require('esbuild').buildSync({entryPoints:['../backend/src/modules/desktop/counter.ts'], bundle:true, platform:'node', format:'cjs', outfile:'counter.cjs'});
-for (const dir of [stage,out]) {
+for (const dir of [stage]) {
   if (fs.existsSync(dir) && fs.lstatSync(dir).isSymbolicLink()) throw Error('Unexpected symlink');
   fs.rmSync(dir, { recursive:true, force:true });
 }
@@ -38,9 +38,14 @@ const adapted = client.replace('...options,',`...options,
     headers: {...Object.fromEntries(new Headers(options?.headers).entries()), "x-counter-bridge": process.env.COUNTER_SECRET!},`);
 if (adapted === client) throw Error('Center API client changed');
 write('src/services/http/api-client.ts', adapted);
-write('src/app/center-admin/actions.ts',read('src/app/center-admin/actions.ts').replaceAll('secure: process.env.NODE_ENV === "production"', 'secure: false'));
+write('src/app/center-admin/actions.ts',read('src/app/center-admin/actions.ts').replace(/maxAge: (?:result[.]session|session)[.]maxAge,/g,'').replaceAll('secure: process.env.NODE_ENV === "production"', 'secure: false'));
 // Install the counter panel only in the staged Windows renderer.
 const center = 'src/app/center-admin/';
+for(const route of ['unlock','setup-pin']) {
+  fs.mkdirSync(path.join(stage,center,route),{recursive:true});
+  write(center+route+'/page.tsx', "import CounterAccess from '../counter-access'; export default function Page(){return <CounterAccess setup={"+(route==='setup-pin')+"}/>}");
+}
+copy('unlock.tsx',path.join(stage,center,'counter-access.tsx'));
 copy('counter-tools.tsx',path.join(stage,center,'counter-tools.tsx'));
 // Both staff and owners now render CenterDashboardView.
 {
@@ -81,3 +86,18 @@ copy(standalone,out);
 copy(path.join(stage,'.next','static'),path.join(out,'.next','static'));
 if (fs.existsSync(path.join(stage,'public'))) copy(path.join(stage,'public'),path.join(out,'public'));
 if (!fs.existsSync(path.join(out,'server.js')) || fs.existsSync(path.join(out,'.next/server/app/super-admin'))) throw Error('Invalid desktop renderer');
+
+if (!process.argv.includes('--verify-only')) {
+  const target=path.resolve('renderer');
+  const previous=path.join(stage,'previous-renderer');
+  if(fs.existsSync(target)) {
+    if(fs.lstatSync(target).isSymbolicLink()) throw Error('Unexpected renderer symlink');
+    try { fs.renameSync(target,previous); }
+    catch { throw Error('Close PlayLedger Counter before replacing its renderer. Current renderer preserved.'); }
+  }
+  try { fs.renameSync(out,target); }
+  catch(error) {
+    if(fs.existsSync(previous)) fs.renameSync(previous,target);
+    throw error;
+  }
+}

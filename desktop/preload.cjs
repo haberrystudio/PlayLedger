@@ -10,3 +10,7 @@ contextBridge.exposeInMainWorld('counterStatus', {
   history() { return ipcRenderer.invoke('counter:history'); },
   reconnect() { ipcRenderer.send('counter:reconnect'); },
 });
+
+contextBridge.exposeInMainWorld('counterAccess', {
+  submit: (pin, setup) => ipcRenderer.invoke('counter:access', pin, setup),
+});

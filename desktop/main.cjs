@@ -31,7 +31,7 @@ async function main() {
   const api = checkedOrigin(config.api);
   const secret = randomBytes(32).toString('hex');
   gateway = createGateway({ file:path.join(app.getPath('userData'),'counter.sqlite'),
-    api, publicKey:config.publicKey, version:app.getVersion(),managed:true,channel:config.channel,onRelease:r=>offerRelease(r), safeStorage:require('electron').safeStorage, status });
+    api, publicKey:config.publicKey, version:app.getVersion(),localFirst:true,managed:true,channel:config.channel,onRelease:r=>offerRelease(r), safeStorage:require('electron').safeStorage, status });
   bridge = http.createServer(async (req,res) => {
     if (req.headers['x-counter-bridge'] !== secret || !req.url.startsWith('/v1/center-admin/')) {
       res.writeHead(403).end(); return;
@@ -66,7 +66,7 @@ async function main() {
   renderer.on('exit', () => {
     if (!quitting) { dialog.showErrorBox('PlayLedger','The local interface stopped. Restart PlayLedger.'); app.quit(); }
   });
-  const browser = session.fromPartition('persist:counter');
+  const browser = session.fromPartition('counter');
   browser.setPermissionRequestHandler((_w,_p,cb) => cb(false));
   browser.setPermissionCheckHandler(() => false);
   browser.webRequest.onBeforeSendHeaders((details,cb) => {
@@ -81,6 +81,20 @@ async function main() {
     webPreferences:{session:browser,preload:path.join(__dirname,'preload.cjs'), sandbox:true, contextIsolation:true,nodeIntegration:false,webSecurity:true,devTools:!app.isPackaged}});
   const allowed = event => event.sender === win.webContents && event.senderFrame === win.webContents.mainFrame &&
     event.senderFrame.url.startsWith(origin + '/center-admin');
+  ipcMain.handle('counter:access', async (event,pin,setup)=>{
+    if (!allowed(event) || typeof pin!=='string' || !/^\d{6,12}$/.test(pin)) return false;
+    const route=new URL(event.senderFrame.url).pathname;
+    if (setup) {
+      if (route!=='/center-admin/setup-pin') return false;
+      const [cookie]=await browser.cookies.get({url:origin,name:'haberry_center_session'});
+      return !!cookie && gateway.enroll(pin,'Bearer '+cookie.value);
+    }
+    if (route!=='/center-admin/unlock') return false;
+    const auth=await gateway.unlock(pin);
+    if (!auth?.startsWith('Bearer ')) return false;
+    await browser.cookies.set({url:origin,name:'haberry_center_session',value:auth.slice(7),httpOnly:true,sameSite:'strict',path:'/'});
+    return true;
+  });
   ipcMain.on('counter:print',event=>{if(allowed(event))void print();});
   ipcMain.handle('counter:history',event=>allowed(event)?gateway.history():[]);
   ipcMain.on('counter:watch', event => {
@@ -100,6 +114,16 @@ async function main() {
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Counter',submenu:[
+      {label:'Set offline PIN',click:()=>gateway.hasPin()?dialog.showMessageBox(win,{message:'A PIN is already set. Sign out of its account to remove it.'}):win.loadURL(origin+'/center-admin/setup-pin')},
+      {label:'Lock counter',accelerator:'Ctrl+Shift+L',click:async()=>{
+        await browser.cookies.remove(origin,'haberry_center_session');
+        await win.loadURL(origin+(gateway.hasPin()?'/center-admin/unlock':'/center-admin/login'));
+        win.webContents.navigationHistory.clear();
+      }},
+      {label:'Back up local data',click:async()=>{
+        try { const target=await gateway.backup(); dialog.showMessageBox(win,{message:'Local backup saved',detail:target}); }
+        catch { dialog.showErrorBox('Backup failed','Check free space and folder permissions.'); }
+      }},
       {label:'Print',accelerator:'Ctrl+P',click:print},
       {label:'Refresh and sync',accelerator:'Ctrl+R',click:()=>{gateway.retry();win.reload();}},
       {label:'Connection status',click:()=>dialog.showMessageBox(win,{message:activity,detail:'Counter ID: ' + gateway.machine})},
@@ -114,7 +138,7 @@ async function main() {
     if (i===119) throw Error('Local center interface did not start.');
     await sleep(250);
   }
-  await win.loadURL(origin+'/center-admin');
+  await win.loadURL(origin+(gateway.hasPin()?'/center-admin/unlock':'/center-admin'));
   win.show();
   status(activity);
   if (app.isPackaged && config.updates && config.signerSha256) {

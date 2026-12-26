@@ -67,7 +67,7 @@ test('Windows SQLite queue to PostgreSQL through the actual desktop controller',
       if (target.pathname.endsWith('/lease')) return Response.json(await controller.lease(body,user));
       assert.ok(target.pathname.endsWith('/sync'));
       const result = await controller.sync(body,user);
-      if (body.event.path.endsWith('/settle')) duplicate = await controller.sync(body,user);
+      if (body.event.path.endsWith('/settle') || body.event.path.endsWith('/payments')) duplicate = await controller.sync(body,user);
       return Response.json(result);
     } catch (error) { failure=error; throw error; }
   };

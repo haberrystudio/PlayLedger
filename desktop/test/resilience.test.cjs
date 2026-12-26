@@ -20,7 +20,7 @@ function fixture(file,ack) {
     const body=JSON.parse(init.body||'{}');
     if (url.pathname.endsWith('/lease')){
       const issued=Date.now();
-      const payload=JSON.stringify({adminId:'a',venueId:'v',machine:body.machine,issued,expires:issued+7*86400000});
+      const payload=JSON.stringify({adminId:'a',venueId:'v',machine:body.machine,issued,expires:issued+31*86400000});
       return Response.json({payload,signature:sign(null,Buffer.from(payload),privateKey).toString('base64')});
     }
     if(url.pathname.endsWith('/sync')) return ack(body.event);
@@ -58,7 +58,7 @@ if(process.argv[2]==='crash'){
     assert.equal(g.hasPending(),false);
   });
 
-  test('48 simulated hours offline and 2,000 ordered stock updates',async t=>{
+  test('30 simulated days offline and 10,000 ordered stock updates',async t=>{
     const original=global.fetch;
     const events=new Set();
     const {conf,connect}=fixture(':memory:',event=>{
@@ -73,16 +73,16 @@ if(process.argv[2]==='crash'){
     t.mock.timers.enable({apis:['Date'],now:start});
     await g.run('dashboard','token','GET');
     connect(false);
-    for(let i=1;i<=2000;i++){
-      t.mock.timers.setTime(start+i*86400);
+    for(let i=1;i<=10000;i++){
+      t.mock.timers.setTime(start+i*259200);
       const res=await g.run('inventory/products/p/adjust','token','POST','{"qty":1}');
       assert.equal(res.status,200);
     }
-    assert.equal(g.history().length,2000);
+    assert.equal(g.history().length,10000);
     connect(true);
     g.retry();
-    for(let i=0;i<2400 && message!=='Online · synced';i++) await delay(100);
-    assert.equal(events.size,2000);
+    for(let i=0;i<3600 && message!=='Online · synced';i++) await delay(100);
+    assert.equal(events.size,10000);
     assert.ok(!g.hasPending());
     assert.equal(g.history().length,250);
   });

@@ -99,6 +99,35 @@ export async function verifyRegisterOtp(data: { email: string; otp: string }) {
   return { ok: true as const, session };
 }
 
+export async function completeGoogleRegistration(data: {
+  onboardingToken: string;
+  name: string;
+  centerName: string;
+  countryCode: string;
+  phone?: string;
+  country: string;
+  state: string;
+  district: string;
+}) {
+  const res = await centerAdminRequest(
+    "google/complete-registration",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    },
+    20_000,
+  );
+  if (!res.ok) {
+    return {
+      ok: false as const,
+      error: await extractApiError(res, "Could not complete Google registration."),
+    };
+  }
+  const session = (await res.json()) as { token: string; maxAge: number };
+  return { ok: true as const, session };
+}
+
 export async function fetchPurchaseStatus(token: string) {
   return centerAdminRequest("purchase/status", {
     headers: { Authorization: `Bearer ${token}` },

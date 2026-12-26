@@ -12,6 +12,13 @@ export class AuthController {
     return this.auth.centerLogin(body);
   }
 
+  @Post('center-admin/google/auth')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(200)
+  centerGoogleAuth(@Body() body: unknown) {
+    return this.auth.googleAuth(body);
+  }
+
   @Post('center-admin/logout')
   @HttpCode(204)
   centerLogout(@Headers('authorization') authorization?: string) {

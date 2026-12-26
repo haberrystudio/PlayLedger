@@ -9,6 +9,8 @@ import {
   addToQueue,
   adjustProductStock,
   applyBillDiscount,
+  centerGoogleAuth,
+  centerGoogleOnboardingCookie,
   centerLogin,
   centerLogout,
   centerResetCookie,
@@ -16,6 +18,7 @@ import {
   checkRegisterEmailAvailability,
   closeShiftWithCount,
   collectBillPayments,
+  completeGoogleRegistration,
   convertBookingToSession,
   createBooking,
   createBranchCenter,
@@ -73,15 +76,30 @@ async function requireCenterToken() {
   return token;
 }
 
+type CenterAuthSessionPayload = {
+  token: string;
+  maxAge: number;
+  membershipActive?: boolean;
+  subscriptionStatus?: string;
+  maxCenters?: number;
+  admin?: { role?: string };
+};
+
+function redirectAfterCenterAuth(session: CenterAuthSessionPayload): never {
+  if (session.membershipActive === false || session.subscriptionStatus === "unpurchased") {
+    redirect("/center-admin/purchase");
+  }
+  if (session.admin?.role && session.admin.role !== "center_admin") {
+    redirect("/center-admin/staff");
+  }
+  if ((session.maxCenters ?? 1) > 1) {
+    redirect("/center-admin/owner");
+  }
+  redirect("/center-admin");
+}
+
 export async function centerSignIn(_previous: string, form: FormData) {
-  let session: {
-    token: string;
-    maxAge: number;
-    membershipActive?: boolean;
-    subscriptionStatus?: string;
-    maxCenters?: number;
-    admin?: { role?: string };
-  };
+  let session: CenterAuthSessionPayload;
   try {
     const response = await centerLogin({
       email: form.get("email"),
@@ -105,16 +123,133 @@ export async function centerSignIn(_previous: string, form: FormData) {
     maxAge: session.maxAge,
   });
 
-  if (session.membershipActive === false || session.subscriptionStatus === "unpurchased") {
-    redirect("/center-admin/purchase");
+  redirectAfterCenterAuth(session);
+}
+
+export async function centerGoogleAuthAction(payload: {
+  idToken?: string;
+  code?: string;
+  redirectUri?: string;
+  codeVerifier?: string;
+}) {
+  let data:
+    | ({ status: "authenticated" } & CenterAuthSessionPayload)
+    | {
+        status: "needs_registration";
+        onboardingToken: string;
+        expiresInSeconds: number;
+        profile: { email: string; name: string };
+      };
+
+  try {
+    const response = await centerGoogleAuth(payload);
+    if (!response.ok) {
+      const err = (await response.json().catch(() => null)) as { message?: string | string[] } | null;
+      const msg = Array.isArray(err?.message) ? err.message.join(", ") : err?.message;
+      return {
+        ok: false as const,
+        error: msg || "Could not sign in with Google.",
+      };
+    }
+    data = await response.json();
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to reach the server for Google sign-in.",
+    };
   }
-  if (session.admin?.role && session.admin.role !== "center_admin") {
-    redirect("/center-admin/staff");
+
+  const store = await cookies();
+
+  if (data.status === "authenticated") {
+    const session = data;
+    store.delete(centerGoogleOnboardingCookie);
+    store.set(centerSessionCookie, session.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: session.maxAge,
+    });
+    redirectAfterCenterAuth(session);
   }
-  if ((session.maxCenters ?? 1) > 1) {
-    redirect("/center-admin/owner");
+
+  store.set(
+    centerGoogleOnboardingCookie,
+    JSON.stringify({
+      token: data.onboardingToken,
+      email: data.profile.email,
+      name: data.profile.name,
+    }),
+    {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: data.expiresInSeconds || 900,
+    },
+  );
+  redirect("/center-admin/register?google=1");
+}
+
+export async function completeGoogleRegisterAction(data: {
+  name: string;
+  centerName: string;
+  countryCode: string;
+  phone?: string;
+  country: string;
+  state: string;
+  district: string;
+}) {
+  const store = await cookies();
+  const raw = store.get(centerGoogleOnboardingCookie)?.value;
+  let parsed: { token?: string; email?: string; name?: string } | null = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = null;
+    }
   }
-  redirect("/center-admin");
+
+  if (!parsed?.token) {
+    return {
+      ok: false as const,
+      error: "Your Google sign-up session expired. Please continue with Google again.",
+    };
+  }
+
+  let result: Awaited<ReturnType<typeof completeGoogleRegistration>>;
+  try {
+    result = await completeGoogleRegistration({
+      onboardingToken: parsed.token,
+      ...data,
+    });
+  } catch {
+    return {
+      ok: false as const,
+      error: "Unable to complete Google registration right now. Please try again.",
+    };
+  }
+
+  if (!result.ok) {
+    return { ok: false as const, error: result.error };
+  }
+
+  store.delete(centerGoogleOnboardingCookie);
+  store.set(centerSessionCookie, result.session.token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    path: "/",
+    maxAge: result.session.maxAge,
+  });
+  redirect("/center-admin/purchase");
+}
+
+export async function cancelGoogleOnboardingAction() {
+  (await cookies()).delete(centerGoogleOnboardingCookie);
+  redirect("/center-admin/register");
 }
 
 export async function checkRegisterEmailAction(email: string) {

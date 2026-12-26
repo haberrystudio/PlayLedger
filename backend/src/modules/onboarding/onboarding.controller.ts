@@ -41,6 +41,13 @@ export class OnboardingController {
     return this.onboarding.verifyRegistrationOtp(body);
   }
 
+  @Post('google/complete-registration')
+  @Header('Cache-Control', 'no-store')
+  @HttpCode(201)
+  completeGoogleRegistration(@Body() body: unknown) {
+    return this.onboarding.completeGoogleRegistration(body);
+  }
+
   @Post('register')
   @Header('Cache-Control', 'no-store')
   register() {

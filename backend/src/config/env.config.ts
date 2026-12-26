@@ -10,6 +10,10 @@ export interface AppEnvConfig {
   appPassword: string;
   razorpayKeyId: string;
   razorpaySecretKey: string;
+  googleClientId: string;
+  googleClientSecret: string;
+  googleDesktopClientId: string;
+  googleDesktopClientSecret: string;
   workerPollMs: number;
   workerBatchSize: number;
   slowQueryMs: number;
@@ -74,6 +78,10 @@ export function loadAppEnv(): AppEnvConfig {
     appPassword: process.env.APP_PASSWORD?.replace(/\s+/g, '').trim() || '',
     razorpayKeyId: process.env.RAZORPAY_KEY_ID?.trim() || '',
     razorpaySecretKey: process.env.RAZORPAY_SECRET_KEY?.trim() || '',
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
+    googleDesktopClientId: process.env.GOOGLE_DESKTOP_CLIENT_ID?.trim() || '',
+    googleDesktopClientSecret: process.env.GOOGLE_DESKTOP_CLIENT_SECRET?.trim() || '',
     workerPollMs: Math.max(500, Number(process.env.WORKER_POLL_MS ?? 2500)),
     workerBatchSize: Math.max(1, Math.min(50, Number(process.env.WORKER_BATCH_SIZE ?? 15))),
     slowQueryMs: Math.max(50, Number(process.env.SLOW_QUERY_MS ?? 250)),

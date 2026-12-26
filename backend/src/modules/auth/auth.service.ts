@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { hashPassword, verifyPassword } from '../../common/crypto/password';
 import { PrismaService } from '../../database/prisma.service';
@@ -77,6 +79,12 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password.');
     }
 
+    return this.createCenterSessionResponse(admin);
+  }
+
+  private async createCenterSessionResponse(
+    admin: NonNullable<Awaited<ReturnType<UsersService['findCenterAccountByEmail']>>>,
+  ) {
     const token = randomBytes(32).toString('hex');
     const now = new Date();
     await this.prisma.$transaction([
@@ -115,6 +123,180 @@ export class AuthService {
         venueName: admin.venue.name,
         orgId: admin.orgId,
         orgName: admin.organization.name,
+      },
+    };
+  }
+
+  private getGoogleAudiences(): string[] {
+    return [
+      process.env.GOOGLE_CLIENT_ID?.trim(),
+      process.env.GOOGLE_DESKTOP_CLIENT_ID?.trim(),
+    ].filter((value): value is string => Boolean(value));
+  }
+
+  private async exchangeDesktopGoogleCode(params: {
+    code: string;
+    redirectUri: string;
+    codeVerifier: string;
+  }): Promise<{ idToken: string; audience: string }> {
+    const clientId = process.env.GOOGLE_DESKTOP_CLIENT_ID?.trim();
+    const clientSecret = process.env.GOOGLE_DESKTOP_CLIENT_SECRET?.trim();
+    if (!clientId) {
+      throw new InternalServerErrorException(
+        'Google desktop authentication is not configured (GOOGLE_DESKTOP_CLIENT_ID missing).',
+      );
+    }
+    if (!/^http:\/\/127\.0\.0\.1:\d{1,5}\/callback$/.test(params.redirectUri)) {
+      throw new BadRequestException('Invalid desktop OAuth redirect URI.');
+    }
+    if (!params.code || params.code.length > 2048 || !params.codeVerifier || params.codeVerifier.length < 43) {
+      throw new BadRequestException('Invalid desktop OAuth authorization code.');
+    }
+
+    const body = new URLSearchParams({
+      code: params.code,
+      client_id: clientId,
+      redirect_uri: params.redirectUri,
+      code_verifier: params.codeVerifier,
+      grant_type: 'authorization_code',
+    });
+    if (clientSecret) {
+      body.set('client_secret', clientSecret);
+    }
+
+    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    const tokenPayload = (await tokenRes.json().catch(() => null)) as
+      | { id_token?: string; error?: string; error_description?: string }
+      | null;
+    if (!tokenRes.ok || !tokenPayload?.id_token) {
+      throw new UnauthorizedException(
+        tokenPayload?.error_description || 'Could not complete Google desktop sign-in.',
+      );
+    }
+
+    return { idToken: tokenPayload.id_token, audience: clientId };
+  }
+
+  async googleAuth(body: unknown) {
+    const input = body as {
+      idToken?: unknown;
+      code?: unknown;
+      redirectUri?: unknown;
+      codeVerifier?: unknown;
+    } | null;
+
+    let idToken = '';
+    let audiences = this.getGoogleAudiences();
+
+    if (typeof input?.code === 'string' && input.code.trim()) {
+      if (
+        typeof input.redirectUri !== 'string' ||
+        typeof input.codeVerifier !== 'string'
+      ) {
+        throw new BadRequestException(
+          'Desktop Google sign-in requires code, redirectUri, and codeVerifier.',
+        );
+      }
+      const exchanged = await this.exchangeDesktopGoogleCode({
+        code: input.code.trim(),
+        redirectUri: input.redirectUri.trim(),
+        codeVerifier: input.codeVerifier.trim(),
+      });
+      idToken = exchanged.idToken;
+      audiences = [exchanged.audience];
+    } else if (typeof input?.idToken === 'string' && input.idToken.trim()) {
+      idToken = input.idToken.trim();
+      if (!audiences.length) {
+        throw new InternalServerErrorException(
+          'Google authentication is not configured (GOOGLE_CLIENT_ID missing).',
+        );
+      }
+    } else {
+      throw new BadRequestException('Google credential or authorization code is required.');
+    }
+
+    let payload:
+      | {
+          email?: string;
+          email_verified?: boolean;
+          name?: string;
+          sub?: string;
+        }
+      | undefined;
+    try {
+      const oauthClient = new OAuth2Client();
+      const ticket = await oauthClient.verifyIdToken({
+        idToken,
+        audience: audiences,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new UnauthorizedException('Invalid or expired Google sign-in token.');
+    }
+
+    if (!payload?.email || !payload.email_verified || !payload.sub) {
+      throw new UnauthorizedException('Your Google account email must be verified.');
+    }
+
+    const email = payload.email.trim().toLowerCase();
+    if (!email || email.length > 254) {
+      throw new BadRequestException('Invalid Google account email.');
+    }
+
+    this.limitAttempts(email, 15, 100);
+
+    const admin = await this.users.findCenterAccountByEmail(email);
+    if (admin) {
+      if (!admin.enabled) {
+        throw new ForbiddenException(
+          'This account is disabled. Please contact your center owner or support.',
+        );
+      }
+      const session = await this.createCenterSessionResponse(admin);
+      return {
+        status: 'authenticated' as const,
+        ...session,
+      };
+    }
+
+    const fallbackName = email.split('@')[0] || 'Center Admin';
+    const name = (payload.name || fallbackName).trim().slice(0, 100) || fallbackName;
+    const onboardingToken = randomBytes(32).toString('hex');
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 15 * 60 * 1000);
+
+    await this.prisma.$transaction([
+      this.prisma.emailOtp.deleteMany({
+        where: { email, purpose: 'center_google_register', usedAt: null },
+      }),
+      this.prisma.emailOtp.create({
+        data: {
+          email,
+          purpose: 'center_google_register',
+          codeHash: digestToken(onboardingToken),
+          payload: {
+            email,
+            name,
+            googleSub: payload.sub,
+          },
+          expiresAt,
+        },
+      }),
+    ]);
+
+    return {
+      status: 'needs_registration' as const,
+      onboardingToken,
+      expiresInSeconds: 900,
+      profile: {
+        email,
+        name,
       },
     };
   }

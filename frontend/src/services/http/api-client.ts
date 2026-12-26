@@ -1,6 +1,7 @@
 export const sessionCookie = "haberry_platform_session";
 export const centerSessionCookie = "haberry_center_session";
 export const centerResetCookie = "haberry_center_reset";
+export const centerGoogleOnboardingCookie = "haberry_center_google_onboarding";
 
 export function getApiOrigin() {
   return process.env.HABERRY_API_URL ?? "http://127.0.0.1:5000";

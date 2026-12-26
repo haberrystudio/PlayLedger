@@ -3,10 +3,13 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { centerSignIn } from "../actions";
+import { GoogleAuthButton } from "../components/google-auth-button";
 
 export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boolean }) {
   const [error, action, pending] = useActionState(centerSignIn, "");
+  const [googleError, setGoogleError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const displayError = googleError || error;
 
   return (
     <form action={action} className="space-y-3 w-full">
@@ -67,9 +70,9 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
         </Link>
       </div>
 
-      {error && (
+      {displayError && (
         <p className="text-xs text-red-600 text-center font-medium bg-red-50 border border-red-200 rounded-full py-1.5 px-3" role="alert">
-          {error}
+          {displayError}
         </p>
       )}
 
@@ -80,6 +83,8 @@ export function CenterLoginForm({ resetSuccess = false }: { resetSuccess?: boole
       >
         {pending ? "Signing in…" : "Log in"}
       </button>
+
+      <GoogleAuthButton mode="login" disabled={pending} onError={setGoogleError} />
     </form>
   );
 }

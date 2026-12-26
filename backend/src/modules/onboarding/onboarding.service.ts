@@ -58,30 +58,19 @@ export class OnboardingService {
     return { valid: true, registered };
   }
 
-  async requestRegistrationOtp(body: unknown) {
-    const input = body as {
-      name?: unknown;
-      centerName?: unknown;
-      organizationName?: unknown;
-      email?: unknown;
-      countryCode?: unknown;
-      phone?: unknown;
-      country?: unknown;
-      state?: unknown;
-      district?: unknown;
-      address?: unknown;
-      password?: unknown;
-    } | null;
-
-    if (
-      typeof input?.name !== 'string' ||
-      typeof input.centerName !== 'string' ||
-      typeof input.email !== 'string' ||
-      typeof input.password !== 'string'
-    ) {
-      throw new BadRequestException(
-        'Name, center name, email, and password are required.',
-      );
+  private parseCenterDetails(input: {
+    name?: unknown;
+    centerName?: unknown;
+    organizationName?: unknown;
+    countryCode?: unknown;
+    phone?: unknown;
+    country?: unknown;
+    state?: unknown;
+    district?: unknown;
+    address?: unknown;
+  }) {
+    if (typeof input.name !== 'string' || typeof input.centerName !== 'string') {
+      throw new BadRequestException('Name and center name are required.');
     }
 
     const name = input.name.trim();
@@ -90,7 +79,6 @@ export class OnboardingService {
       typeof input.organizationName === 'string' && input.organizationName.trim()
         ? input.organizationName.trim()
         : centerName;
-    const email = input.email.trim().toLowerCase();
     const countryCode =
       typeof input.countryCode === 'string' && input.countryCode.trim()
         ? input.countryCode.trim()
@@ -117,7 +105,6 @@ export class OnboardingService {
       typeof input.address === 'string' ? input.address.trim() || null : null;
     const address =
       explicitAddress || [district, state, country].filter(Boolean).join(', ') || null;
-    const password = input.password;
 
     if (!name || name.length > 100) {
       throw new BadRequestException('Please enter a valid full name.');
@@ -125,11 +112,46 @@ export class OnboardingService {
     if (!centerName || centerName.length > 120) {
       throw new BadRequestException('Please enter a valid gaming center name.');
     }
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new BadRequestException('Please enter a valid email address.');
-    }
     if (!country || !state || !district) {
       throw new BadRequestException('Country, state, and district are required.');
+    }
+
+    return { name, centerName, orgName, phone, country, state, district, address };
+  }
+
+  async requestRegistrationOtp(body: unknown) {
+    const input = body as {
+      name?: unknown;
+      centerName?: unknown;
+      organizationName?: unknown;
+      email?: unknown;
+      countryCode?: unknown;
+      phone?: unknown;
+      country?: unknown;
+      state?: unknown;
+      district?: unknown;
+      address?: unknown;
+      password?: unknown;
+    } | null;
+
+    if (
+      typeof input?.name !== 'string' ||
+      typeof input.centerName !== 'string' ||
+      typeof input.email !== 'string' ||
+      typeof input.password !== 'string'
+    ) {
+      throw new BadRequestException(
+        'Name, center name, email, and password are required.',
+      );
+    }
+
+    const email = input.email.trim().toLowerCase();
+    const password = input.password;
+    const { name, centerName, orgName, phone, country, state, district, address } =
+      this.parseCenterDetails(input);
+
+    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Please enter a valid email address.');
     }
     if (password.length < 8 || password.length > 128) {
       throw new BadRequestException('Password must be 8-128 characters.');
@@ -289,6 +311,159 @@ export class OnboardingService {
     };
   }
 
+  private async provisionCenterAccount(params: {
+    otpRecordId: string;
+    email: string;
+    name: string;
+    centerName: string;
+    orgName: string;
+    phone: string | null;
+    country?: string;
+    state?: string | null;
+    district?: string | null;
+    address: string | null;
+    passwordHash: string;
+    auditDetails: string;
+    auditReason: string;
+  }) {
+    const baseSlug =
+      params.orgName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '') || 'center';
+    const slug = `${baseSlug}-${randomBytes(3).toString('hex')}`;
+    const token = randomBytes(32).toString('hex');
+    const now = new Date();
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await tx.emailOtp.update({
+        where: { id: params.otpRecordId },
+        data: { usedAt: now },
+      });
+
+      const org = await tx.organization.create({
+        data: {
+          slug,
+          name: params.orgName,
+          contactEmail: params.email,
+          ownerName: params.name,
+          ownerEmail: params.email,
+          status: 'unpurchased',
+          ownershipStatus: 'verified',
+          subscription: {
+            create: {
+              plan: MEMBERSHIP_PLANS.single.name,
+              status: 'unpurchased',
+              maxCenters: MEMBERSHIP_PLANS.single.maxVenues,
+              maxStations: MEMBERSHIP_PLANS.single.maxStations,
+              features: MEMBERSHIP_PLANS.single.features,
+              priceInr: MEMBERSHIP_PLANS.single.baseAmountInr,
+              renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
+            },
+          },
+          ownerInvitation: {
+            create: {
+              email: params.email,
+              status: 'accepted',
+            },
+          },
+        },
+      });
+
+      const venue = await tx.venue.create({
+        data: {
+          orgId: org.id,
+          name: params.centerName,
+          address: params.address,
+          country: params.country || 'India',
+          state: params.state || null,
+          district: params.district || null,
+          phone: params.phone,
+          email: params.email,
+          timezone: 'Asia/Kolkata',
+          status: 'active',
+          billingRule: 'slab_30m',
+          // List price at all hours until the owner turns on busy-hour prices.
+          peakMultiplierPct: 100,
+          weekendMultiplierPct: 100,
+          floorPlan: {
+            width: 960,
+            height: 580,
+            gridSize: 20,
+            elements: [
+              {
+                id: 'room-main',
+                type: 'room',
+                x: 20,
+                y: 20,
+                w: 920,
+                h: 540,
+                label: params.centerName,
+                color: '#171923',
+              },
+            ],
+          },
+        },
+      });
+
+      const admin = await tx.centerAdmin.create({
+        data: {
+          orgId: org.id,
+          venueId: venue.id,
+          name: params.name,
+          email: params.email,
+          role: 'center_admin',
+          canonicalRole: 'OWNER',
+          passwordHash: params.passwordHash,
+          enabled: true,
+        },
+      });
+
+      await tx.centerSession.create({
+        data: {
+          tokenHash: digestToken(token),
+          adminId: admin.id,
+          venueId: venue.id,
+          expiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
+        },
+      });
+
+      await tx.auditEvent.create({
+        data: {
+          actorEmail: params.email,
+          actorRole: 'OWNER',
+          orgId: org.id,
+          venueId: venue.id,
+          action: 'center_admin.register',
+          entityType: 'Venue',
+          entityId: venue.id,
+          details: params.auditDetails,
+          reason: params.auditReason,
+        },
+      });
+
+      return { org, venue, admin };
+    });
+
+    return {
+      token,
+      maxAge: SESSION_SECONDS,
+      membershipActive: false,
+      subscriptionStatus: 'unpurchased',
+      admin: {
+        id: created.admin.id,
+        name: created.admin.name,
+        email: created.admin.email,
+        role: created.admin.role,
+        canonicalRole: 'OWNER',
+        venueId: created.venue.id,
+        venueName: created.venue.name,
+        orgId: created.org.id,
+        orgName: created.org.name,
+      },
+    };
+  }
+
   async verifyRegistrationOtp(body: unknown) {
     const input = body as { email?: unknown; otp?: unknown } | null;
     if (typeof input?.email !== 'string' || typeof input.otp !== 'string') {
@@ -343,142 +518,86 @@ export class OnboardingService {
       throw new ConflictException('A center admin with this email already exists.');
     }
 
-    const baseSlug =
-      draft.orgName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '') || 'center';
-    const slug = `${baseSlug}-${randomBytes(3).toString('hex')}`;
-    const token = randomBytes(32).toString('hex');
-    const now = new Date();
+    return this.provisionCenterAccount({
+      otpRecordId: record.id,
+      email,
+      name: draft.name,
+      centerName: draft.centerName,
+      orgName: draft.orgName,
+      phone: draft.phone,
+      country: draft.country,
+      state: draft.state,
+      district: draft.district,
+      address: draft.address,
+      passwordHash: draft.passwordHash,
+      auditDetails: `OTP-verified and registered gaming center "${draft.centerName}" (${draft.orgName}) for ${email}.`,
+      auditReason: 'Self-serve OTP-verified Center Admin registration',
+    });
+  }
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      await tx.emailOtp.update({
-        where: { id: record.id },
-        data: { usedAt: now },
-      });
+  async completeGoogleRegistration(body: unknown) {
+    const input = body as {
+      onboardingToken?: unknown;
+      name?: unknown;
+      centerName?: unknown;
+      organizationName?: unknown;
+      countryCode?: unknown;
+      phone?: unknown;
+      country?: unknown;
+      state?: unknown;
+      district?: unknown;
+      address?: unknown;
+    } | null;
 
-      const org = await tx.organization.create({
-        data: {
-          slug,
-          name: draft.orgName,
-          contactEmail: email,
-          ownerName: draft.name,
-          ownerEmail: email,
-          status: 'unpurchased',
-          ownershipStatus: 'verified',
-          subscription: {
-            create: {
-              plan: MEMBERSHIP_PLANS.single.name,
-              status: 'unpurchased',
-              maxCenters: MEMBERSHIP_PLANS.single.maxVenues,
-              maxStations: MEMBERSHIP_PLANS.single.maxStations,
-              features: MEMBERSHIP_PLANS.single.features,
-              priceInr: MEMBERSHIP_PLANS.single.baseAmountInr,
-              renewsAt: new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000),
-            },
-          },
-          ownerInvitation: {
-            create: {
-              email,
-              status: 'accepted',
-            },
-          },
-        },
-      });
+    if (typeof input?.onboardingToken !== 'string' || !/^[a-f0-9]{64}$/.test(input.onboardingToken.trim())) {
+      throw new BadRequestException('Your Google registration session is invalid or expired.');
+    }
 
-      const venue = await tx.venue.create({
-        data: {
-          orgId: org.id,
-          name: draft.centerName,
-          address: draft.address,
-          country: draft.country || 'India',
-          state: draft.state || null,
-          district: draft.district || null,
-          phone: draft.phone,
-          email,
-          timezone: 'Asia/Kolkata',
-          status: 'active',
-          billingRule: 'slab_30m',
-          // List price at all hours until the owner turns on busy-hour prices.
-          peakMultiplierPct: 100,
-          weekendMultiplierPct: 100,
-          floorPlan: {
-            width: 960,
-            height: 580,
-            gridSize: 20,
-            elements: [
-              {
-                id: 'room-main',
-                type: 'room',
-                x: 20,
-                y: 20,
-                w: 920,
-                h: 540,
-                label: draft.centerName,
-                color: '#171923',
-              },
-            ],
-          },
-        },
-      });
-
-      const admin = await tx.centerAdmin.create({
-        data: {
-          orgId: org.id,
-          venueId: venue.id,
-          name: draft.name,
-          email,
-          role: 'center_admin',
-          canonicalRole: 'OWNER',
-          passwordHash: draft.passwordHash,
-          enabled: true,
-        },
-      });
-
-      await tx.centerSession.create({
-        data: {
-          tokenHash: digestToken(token),
-          adminId: admin.id,
-          venueId: venue.id,
-          expiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
-        },
-      });
-
-      await tx.auditEvent.create({
-        data: {
-          actorEmail: email,
-          actorRole: 'OWNER',
-          orgId: org.id,
-          venueId: venue.id,
-          action: 'center_admin.register',
-          entityType: 'Venue',
-          entityId: venue.id,
-          details: `OTP-verified and registered gaming center "${draft.centerName}" (${draft.orgName}) for ${email}.`,
-          reason: 'Self-serve OTP-verified Center Admin registration',
-        },
-      });
-
-      return { org, venue, admin };
+    const onboardingToken = input.onboardingToken.trim();
+    const record = await this.prisma.emailOtp.findFirst({
+      where: {
+        codeHash: digestToken(onboardingToken),
+        purpose: 'center_google_register',
+        usedAt: null,
+      },
+      orderBy: { createdAt: 'desc' },
     });
 
-    return {
-      token,
-      maxAge: SESSION_SECONDS,
-      membershipActive: false,
-      subscriptionStatus: 'unpurchased',
-      admin: {
-        id: created.admin.id,
-        name: created.admin.name,
-        email: created.admin.email,
-        role: created.admin.role,
-        canonicalRole: 'OWNER',
-        venueId: created.venue.id,
-        venueName: created.venue.name,
-        orgId: created.org.id,
-        orgName: created.org.name,
-      },
-    };
+    if (!record || record.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Your Google sign-up session expired. Please continue with Google again.');
+    }
+
+    const draft = record.payload as { email?: string; name?: string; googleSub?: string };
+    const email = (draft.email || record.email).trim().toLowerCase();
+    this.limitAttempts(email);
+
+    const details = this.parseCenterDetails({
+      ...input,
+      name: typeof input.name === 'string' && input.name.trim() ? input.name : draft.name,
+    });
+
+    const exists = await this.users.emailExistsInCenterAccounts(email);
+    if (exists) {
+      throw new ConflictException('A center admin with this email already exists. Please log in instead.');
+    }
+
+    const passwordHash = await hashPassword(randomBytes(32).toString('hex'));
+
+    return this.provisionCenterAccount({
+      otpRecordId: record.id,
+      email,
+      name: details.name,
+      centerName: details.centerName,
+      orgName: details.orgName,
+      phone: details.phone,
+      country: details.country,
+      state: details.state,
+      district: details.district,
+      address: details.address,
+      passwordHash,
+      auditDetails: `Google-verified and registered gaming center "${details.centerName}" (${details.orgName}) for ${email}.`,
+      auditReason: 'Self-serve Google-verified Center Admin registration',
+    });
   }
 
   async register() {

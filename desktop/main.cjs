@@ -1,7 +1,7 @@
-const { app, BrowserWindow, dialog, utilityProcess, Menu, session, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, utilityProcess, Menu, session, ipcMain, shell } = require('electron');
 const http = require('node:http');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { setTimeout: sleep } = require('node:timers/promises');
 const {printReceipt,updates}=require('./runtime.cjs');
 const config = require('./config.json');
@@ -10,7 +10,7 @@ const bind = server => new Promise((resolve,reject) => {
   server.once('error',reject);
   server.listen(0,'127.0.0.1',() => resolve(server.address().port));
 });
-let gateway, bridge, renderer, win, quitting = false;
+let gateway, bridge, renderer, win, cancelGoogleAuth, quitting = false;
 let activity = 'Connecting';
 function status(value) {
   activity = value;
@@ -95,6 +95,104 @@ async function main() {
     await browser.cookies.set({url:origin,name:'haberry_center_session',value:auth.slice(7),httpOnly:true,sameSite:'strict',path:'/'});
     return true;
   });
+  ipcMain.handle('counter:google-available', event => {
+    const clientId = typeof config.googleClientId === 'string' ? config.googleClientId.trim() : '';
+    return allowed(event) && clientId.length > 0;
+  });
+  ipcMain.handle('counter:google-auth', async event => {
+    if (!allowed(event)) return { ok: false, error: 'Unauthorized window.' };
+    const route = new URL(event.senderFrame.url).pathname;
+    if (!['/center-admin/login', '/center-admin/register'].includes(route)) {
+      return { ok: false, error: 'Google sign-in is only available on login or register.' };
+    }
+    const clientId = typeof config.googleClientId === 'string' ? config.googleClientId.trim() : '';
+    if (!clientId) {
+      return { ok: false, error: 'Google desktop sign-in is not configured.' };
+    }
+
+    if (cancelGoogleAuth) {
+      cancelGoogleAuth();
+      cancelGoogleAuth = null;
+    }
+
+    const state = randomBytes(24).toString('hex');
+    const codeVerifier = randomBytes(32).toString('base64url');
+    const codeChallenge = createHash('sha256').update(codeVerifier).digest('base64url');
+
+    let oauthServer;
+    let settled = false;
+    let timeoutHandle;
+    const htmlPage = (title, detail) =>
+      `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head>` +
+      `<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#111214;color:#f4f4f5;font-family:system-ui,-apple-system,sans-serif">` +
+      `<div style="max-width:420px;padding:28px;border-radius:20px;background:#18181b;border:1px solid #27272a;text-align:center">` +
+      `<div style="display:inline-flex;width:36px;height:36px;border-radius:10px;background:#c8f031;color:#09090b;font-weight:900;align-items:center;justify-content:center;margin-bottom:14px">P</div>` +
+      `<h2 style="margin:0 0 8px;font-size:18px">${title}</h2>` +
+      `<p style="margin:0;font-size:13px;color:#a1a1aa;line-height:1.5">${detail}</p></div></body></html>`;
+
+    return new Promise(resolve => {
+      const finish = result => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutHandle);
+        if (cancelGoogleAuth === cancel) cancelGoogleAuth = null;
+        try { oauthServer?.close(); } catch {}
+        if (win && !win.isDestroyed()) {
+          if (win.isMinimized()) win.restore();
+          win.focus();
+        }
+        resolve(result);
+      };
+      const cancel = () => finish({ ok: false, error: 'Google sign-in was cancelled.' });
+      cancelGoogleAuth = cancel;
+
+      oauthServer = http.createServer((req, res) => {
+        const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+        if (reqUrl.pathname !== '/callback') {
+          res.writeHead(404).end();
+          return;
+        }
+        const errorParam = reqUrl.searchParams.get('error');
+        const code = reqUrl.searchParams.get('code');
+        const returnedState = reqUrl.searchParams.get('state');
+        if (returnedState !== state) {
+          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(htmlPage('Invalid sign-in state', 'Please return to PlayLedger Counter and try again.'));
+          finish({ ok: false, error: 'Invalid Google sign-in state.' });
+          return;
+        }
+        if (errorParam || !code) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(htmlPage('Sign-in cancelled', 'You can close this browser tab and return to PlayLedger Counter.'));
+          finish({ ok: false, error: 'Google sign-in was cancelled.' });
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end(htmlPage('Signed in to PlayLedger', 'You can close this browser tab and return to PlayLedger Counter.'));
+        finish({ ok: true, code, redirectUri, codeVerifier });
+      });
+
+      let redirectUri = '';
+      bind(oauthServer)
+        .then(oauthPort => {
+          redirectUri = `http://127.0.0.1:${oauthPort}/callback`;
+          const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+          authUrl.searchParams.set('client_id', clientId);
+          authUrl.searchParams.set('redirect_uri', redirectUri);
+          authUrl.searchParams.set('response_type', 'code');
+          authUrl.searchParams.set('scope', 'openid email profile');
+          authUrl.searchParams.set('code_challenge', codeChallenge);
+          authUrl.searchParams.set('code_challenge_method', 'S256');
+          authUrl.searchParams.set('state', state);
+          authUrl.searchParams.set('prompt', 'select_account');
+          timeoutHandle = setTimeout(() => finish({ ok: false, error: 'Google sign-in timed out. Please try again.' }), 180000);
+          return shell.openExternal(authUrl.toString());
+        })
+        .catch(() => {
+          finish({ ok: false, error: 'Unable to open browser for Google sign-in.' });
+        });
+    });
+  });
   ipcMain.on('counter:print',event=>{if(allowed(event))void print();});
   ipcMain.handle('counter:history',event=>allowed(event)?gateway.history():[]);
   ipcMain.on('counter:watch', event => {
@@ -149,8 +247,8 @@ async function main() {
       message=>console.warn(message));
   }
 }
-app.on('before-quit',()=>{quitting=true;});
-app.on('will-quit',()=>{renderer?.kill(); bridge?.close(); gateway?.close();});
+app.on('before-quit',()=>{quitting=true;cancelGoogleAuth?.();});
+app.on('will-quit',()=>{cancelGoogleAuth?.(); renderer?.kill(); bridge?.close(); gateway?.close();});
 app.on('window-all-closed',()=>app.quit());
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

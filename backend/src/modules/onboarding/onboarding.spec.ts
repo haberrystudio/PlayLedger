@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { OAuth2Client } from 'google-auth-library';
 import { createHash, createHmac } from 'node:crypto';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
@@ -458,5 +459,148 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     expect(resetRes.reset).toBe(true);
     expect(updatedPasswords.length).toBe(1);
     expect(mockPrisma.centerSession.deleteMany).toHaveBeenCalled();
+  });
+
+  it('authenticates existing users and registers new users via Google OAuth', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'web-client-id.apps.googleusercontent.com';
+    process.env.GOOGLE_DESKTOP_CLIENT_ID = 'desktop-client-id.apps.googleusercontent.com';
+
+    const otpRows: any[] = [];
+    let existingAdmin: any = null;
+    const mockTx = {
+      emailOtp: {
+        update: jest.fn(async ({ where, data }) => {
+          const row = otpRows.find((r) => r.id === where.id);
+          if (row) Object.assign(row, data);
+          return row;
+        }),
+      },
+      organization: {
+        create: jest.fn(async ({ data }) => ({ id: 'org-g1', name: data.name })),
+      },
+      venue: {
+        create: jest.fn(async ({ data }) => ({ id: 'venue-g1', name: data.name })),
+      },
+      centerAdmin: {
+        create: jest.fn(async ({ data }) => ({
+          id: 'ca-g1',
+          name: data.name,
+          email: data.email,
+          role: data.role,
+        })),
+      },
+      centerSession: { create: jest.fn(async () => ({})) },
+      auditEvent: { create: jest.fn(async () => ({})) },
+    };
+
+    const mockPrisma: any = {
+      centerAdmin: {
+        findUnique: jest.fn(async ({ where }) =>
+          existingAdmin && where.email === existingAdmin.email ? existingAdmin : null,
+        ),
+      },
+      centerSession: {
+        deleteMany: jest.fn(async () => ({ count: 0 })),
+        create: jest.fn(async () => ({})),
+      },
+      emailOtp: {
+        deleteMany: jest.fn(async () => ({ count: 0 })),
+        create: jest.fn(async ({ data }) => {
+          const row = { id: `g-${otpRows.length + 1}`, attempts: 0, usedAt: null, ...data };
+          otpRows.push(row);
+          return row;
+        }),
+        findFirst: jest.fn(async ({ where }) => {
+          return (
+            otpRows.find(
+              (r) =>
+                r.codeHash === where.codeHash &&
+                r.purpose === where.purpose &&
+                r.usedAt === null,
+            ) ?? null
+          );
+        }),
+      },
+      $transaction: jest.fn(async (arg: any) =>
+        typeof arg === 'function' ? arg(mockTx) : Promise.all(arg),
+      ),
+    };
+
+    const mockMailer: any = {};
+    const users = new UsersService(mockPrisma);
+    const access = new AccessService(mockPrisma);
+    const audit = new AuditService(mockPrisma);
+    const auth = new AuthService(mockPrisma, users, mockMailer);
+    const onboarding = new OnboardingService(mockPrisma, mockMailer, users, access, audit);
+
+    const verifySpy = jest
+      .spyOn(OAuth2Client.prototype, 'verifyIdToken')
+      .mockResolvedValue({
+        getPayload: () => ({
+          email: 'NewOwner@gmail.com',
+          email_verified: true,
+          name: 'New Owner',
+          sub: 'google-sub-123',
+        }),
+      } as any);
+
+    try {
+      const firstResult = await auth.googleAuth({ idToken: 'fake-id-token' });
+      expect(firstResult.status).toBe('needs_registration');
+      if (firstResult.status !== 'needs_registration') throw new Error('Expected registration step');
+      expect(firstResult.profile).toEqual({
+        email: 'newowner@gmail.com',
+        name: 'New Owner',
+      });
+
+      const completed = await onboarding.completeGoogleRegistration({
+        onboardingToken: firstResult.onboardingToken,
+        centerName: 'Pixel Lounge',
+        name: 'New Owner',
+        countryCode: '+91',
+        phone: '9876543210',
+        country: 'India',
+        state: 'Karnataka',
+        district: 'Bengaluru Urban',
+      });
+      expect(completed.token).toHaveLength(64);
+      expect(completed.admin.email).toBe('newowner@gmail.com');
+      expect(completed.admin.venueName).toBe('Pixel Lounge');
+
+      existingAdmin = {
+        id: 'ca-g1',
+        name: 'New Owner',
+        email: 'newowner@gmail.com',
+        role: 'center_admin',
+        canonicalRole: 'OWNER',
+        venueId: 'venue-g1',
+        orgId: 'org-g1',
+        enabled: true,
+        venue: { id: 'venue-g1', name: 'Pixel Lounge', status: 'active' },
+        organization: {
+          id: 'org-g1',
+          name: 'Pixel Lounge',
+          status: 'active',
+          ownerEmail: 'newowner@gmail.com',
+          subscription: { status: 'active', plan: 'Single Center', maxCenters: 1, features: [] },
+        },
+      };
+
+      const loginResult = await auth.googleAuth({ idToken: 'fake-id-token' });
+      expect(loginResult.status).toBe('authenticated');
+      if (loginResult.status !== 'authenticated') throw new Error('Expected authenticated session');
+      expect(loginResult.token).toHaveLength(64);
+      expect(loginResult.membershipActive).toBe(true);
+
+      await expect(
+        auth.googleAuth({
+          code: 'abc',
+          redirectUri: 'https://evil.example.com/callback',
+          codeVerifier: 'x'.repeat(43),
+        }),
+      ).rejects.toThrow(BadRequestException);
+    } finally {
+      verifySpy.mockRestore();
+    }
   });
 });

@@ -14,3 +14,8 @@ contextBridge.exposeInMainWorld('counterStatus', {
 contextBridge.exposeInMainWorld('counterAccess', {
   submit: (pin, setup) => ipcRenderer.invoke('counter:access', pin, setup),
 });
+
+contextBridge.exposeInMainWorld('counterAuth', {
+  isGoogleAvailable: () => ipcRenderer.invoke('counter:google-available'),
+  googleSignIn: () => ipcRenderer.invoke('counter:google-auth'),
+});

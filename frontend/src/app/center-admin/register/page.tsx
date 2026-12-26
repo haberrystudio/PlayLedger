@@ -2,7 +2,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { CenterRegisterForm } from "./form";
-import { centerSessionCookie, fetchCenterDashboard } from "@/services";
+import {
+  centerGoogleOnboardingCookie,
+  centerSessionCookie,
+  fetchCenterDashboard,
+} from "@/services";
 import { AuthStudioScene } from "../components/auth-studio-scene";
 
 export const instant = false;
@@ -18,6 +22,26 @@ export default async function CenterAdminRegister() {
     }
     if (response?.status === 403) {
       redirect("/center-admin/purchase");
+    }
+  }
+
+  let googleProfile: { email: string; name: string } | null = null;
+  const rawGoogle = cookieStore.get(centerGoogleOnboardingCookie)?.value;
+  if (rawGoogle) {
+    try {
+      const parsed = JSON.parse(rawGoogle) as {
+        token?: string;
+        email?: string;
+        name?: string;
+      };
+      if (parsed?.token && parsed?.email) {
+        googleProfile = {
+          email: parsed.email,
+          name: parsed.name || parsed.email.split("@")[0] || "Center Admin",
+        };
+      }
+    } catch {
+      googleProfile = null;
     }
   }
 
@@ -48,10 +72,10 @@ export default async function CenterAdminRegister() {
               id="center-register-title"
               className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-50 text-center leading-tight mb-4 sm:mb-5"
             >
-              Create account
+              {googleProfile ? "Complete center setup" : "Create account"}
             </h1>
 
-            <CenterRegisterForm />
+            <CenterRegisterForm googleProfile={googleProfile} />
 
             <p className="text-[11px] text-zinc-400 text-center mt-3.5 max-w-xs leading-snug">
               By creating an account you agree to PlayLedger&apos;s{" "}

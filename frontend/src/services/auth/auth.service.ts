@@ -13,6 +13,23 @@ export async function centerLogin(credentials: { email: unknown; password: unkno
   });
 }
 
+export async function centerGoogleAuth(payload: {
+  idToken?: string;
+  code?: string;
+  redirectUri?: string;
+  codeVerifier?: string;
+}) {
+  return centerAdminRequest(
+    "google/auth",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    20_000,
+  );
+}
+
 export async function centerLogout(token: string) {
   return centerAdminRequest("logout", {
     method: "POST",

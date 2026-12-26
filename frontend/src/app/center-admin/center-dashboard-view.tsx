@@ -831,6 +831,7 @@ export function CenterDashboardView({ data }: CenterDashboardProps) {
               <span className="text-zinc-500 text-[10px]">({admin.email})</span>
             </div>
 
+            <a className="text-xs text-zinc-300 hover:text-white" href="/center-admin/security">Security</a>
             <form action={centerSignOut}>
               <button
                 type="submit"

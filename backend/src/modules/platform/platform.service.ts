@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { hashPassword } from '../../common/crypto/password';
+import { newPasswordHash } from '../../common/crypto/password';
 import { MetricsService } from '../../common/metrics/metrics.service';
 import { OutboxService } from '../../common/outbox/outbox.service';
 import { PrismaService } from '../../database/prisma.service';
@@ -417,7 +417,7 @@ export class PlatformService {
           email: caEmail,
           role: 'center_admin',
           canonicalRole: caEmail === ownerEmail ? 'OWNER' : 'CENTER_ADMIN',
-          passwordHash: await hashPassword(caPassword),
+          passwordHash: await newPasswordHash(caPassword),
           enabled: true,
         },
       });
@@ -657,7 +657,7 @@ export class PlatformService {
         email,
         role,
         canonicalRole: role === 'manager' ? 'CENTER_ADMIN' : 'OWNER',
-        passwordHash: await hashPassword(password),
+        passwordHash: await newPasswordHash(password),
         enabled: true,
       },
       select: {
@@ -717,7 +717,7 @@ export class PlatformService {
       if (input.password.length < 8 || input.password.length > 128) {
         throw new BadRequestException('Password must be 8-128 characters.');
       }
-      data.passwordHash = await hashPassword(input.password);
+      data.passwordHash = await newPasswordHash(input.password);
     }
 
     const updated = await this.prisma.centerAdmin.update({
@@ -735,7 +735,7 @@ export class PlatformService {
       },
     });
 
-    if (input.enabled === false || input.password) {
+    if (input.enabled === false || input.password || data.role) {
       await this.prisma.centerSession.deleteMany({ where: { adminId: id } });
     }
 
@@ -910,7 +910,7 @@ export class PlatformService {
         name,
         email,
         role,
-        passwordHash: await hashPassword(password),
+        passwordHash: await newPasswordHash(password),
         enabled: true,
       },
       select: {
@@ -971,7 +971,7 @@ export class PlatformService {
       if (input.password.length < 8 || input.password.length > 128) {
         throw new BadRequestException('Password must be 8-128 characters.');
       }
-      data.passwordHash = await hashPassword(input.password);
+      data.passwordHash = await newPasswordHash(input.password);
     }
 
     const updated = await this.prisma.platformAdmin.update({
@@ -987,7 +987,7 @@ export class PlatformService {
       },
     });
 
-    if (input.enabled === false || input.password) {
+    if (input.enabled === false || input.password || data.role) {
       await this.prisma.platformSession.deleteMany({ where: { adminId } });
     }
 

@@ -1,10 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
   cancelGoogleOnboardingAction,
-  checkRegisterEmailAction,
   completeGoogleRegisterAction,
   requestRegisterOtpAction,
   resendRegisterOtpAction,
@@ -33,6 +31,7 @@ export function CenterRegisterForm({
     confirmPassword: "",
   });
   const [otp, setOtp] = useState("");
+  const [challengeId, setChallengeId] = useState("");
   const [resendCooldown, setResendCooldown] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -41,7 +40,6 @@ export function CenterRegisterForm({
   const [isRequesting, setIsRequesting] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
-  const [emailStatus, setEmailStatus] = useState<"idle" | "checking" | "available" | "registered">("idle");
 
   const isBusy = isRequesting || isResending || isVerifying;
 
@@ -53,31 +51,6 @@ export function CenterRegisterForm({
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
-  useEffect(() => {
-    if (step !== "details" || googleProfile) return;
-    const cleanEmail = form.email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setEmailStatus("idle");
-      return;
-    }
-
-    let cancelled = false;
-    setEmailStatus("checking");
-    const timer = setTimeout(async () => {
-      const res = await checkRegisterEmailAction(cleanEmail);
-      if (cancelled) return;
-      if (!res.valid) {
-        setEmailStatus("idle");
-        return;
-      }
-      setEmailStatus(res.registered ? "registered" : "available");
-    }, 320);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [form.email, step]);
 
   const statesForCountry = Object.keys(LOCATION_DATA[form.country] || {});
   const districtsForState = form.state ? LOCATION_DATA[form.country]?.[form.state] || [] : [];
@@ -154,10 +127,6 @@ export function CenterRegisterForm({
     setError("");
     setInfo("");
 
-    if (!googleProfile && emailStatus === "registered") {
-      setError("This email is already registered. Please log in instead.");
-      return;
-    }
     if (!/^\d{10}$/.test(form.phone)) {
       setError("Please enter a valid 10-digit phone number.");
       return;
@@ -167,8 +136,8 @@ export function CenterRegisterForm({
       return;
     }
     if (!googleProfile) {
-      if (form.password.length < 8) {
-        setError("Password must be at least 8 characters.");
+      if (form.password.length < 15) {
+        setError("Password must be at least 15 characters.");
         return;
       }
       if (form.password !== form.confirmPassword) {
@@ -210,10 +179,11 @@ export function CenterRegisterForm({
         setError(res.error);
         return;
       }
+      setChallengeId(res.challengeId);
       setOtp("");
       setStep("otp");
-      setResendCooldown(30);
-      setInfo(`6-digit OTP sent to ${res.email}`);
+      setResendCooldown(60);
+      setInfo("If this address is available, check your inbox for a code. Already registered? Sign in instead.");
     } catch (err: any) {
       setError(err?.message || "Failed to send OTP email.");
     } finally {
@@ -242,9 +212,10 @@ export function CenterRegisterForm({
         setError(res.error);
         return;
       }
+      setChallengeId(res.challengeId);
       setOtp("");
-      setResendCooldown(30);
-      setInfo(`Fresh OTP sent to ${res.email}`);
+      setResendCooldown(60);
+      setInfo("If this address is available, check your inbox for a code. Already registered? Sign in instead.");
     } catch (err: any) {
       setError(err?.message || "Failed to resend OTP.");
     } finally {
@@ -264,7 +235,7 @@ export function CenterRegisterForm({
 
     setIsVerifying(true);
     try {
-      const res = await verifyRegisterOtpAction({ email: form.email, otp: cleanOtp });
+      const res = await verifyRegisterOtpAction({ email: form.email, otp: cleanOtp, challengeId });
       if (res && !res.ok) {
         setError(res.error);
         if (/expired|too many|request a new/i.test(res.error)) {
@@ -424,41 +395,8 @@ export function CenterRegisterForm({
               onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="Email address"
               aria-label="Email address"
-              aria-invalid={emailStatus === "registered"}
-              className={`w-full rounded-full border bg-zinc-900 pl-3.5 pr-8 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none transition ${
-                emailStatus === "registered"
-                  ? "border-amber-400 focus:border-amber-500 focus:ring-2 focus:ring-amber-200"
-                  : emailStatus === "available"
-                  ? "border-[#c8f031] focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30"
-                  : "border-zinc-800 focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30"
-              }`}
+              className={`w-full rounded-full border bg-zinc-900 pl-3.5 pr-8 py-2 text-xs sm:text-sm text-zinc-50 placeholder:text-zinc-400 outline-none transition border-zinc-800 focus:border-[#c8f031] focus:ring-2 focus:ring-[#c8f031]/30`}
             />
-            {emailStatus === "checking" && (
-              <span
-                title="Checking email availability…"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 border-zinc-700 border-t-[#c8f031] animate-spin"
-              />
-            )}
-            {emailStatus === "available" && (
-              <span
-                title="Email available"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#d2f55a]"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4" d="M5 13l4 4L19 7" />
-                </svg>
-              </span>
-            )}
-            {emailStatus === "registered" && (
-              <span
-                title="Email already registered"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-amber-500"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.2" d="M12 9v3.75m0 3.75h.008v.008H12v-.008zm9.303-1.624c.866 1.5-.217 3.374-1.948 3.374H4.645c-1.73 0-2.813-1.874-1.948-3.374L10.052 3.378c.866-1.5 3.032-1.5 3.898 0l7.353 12.748z" />
-                </svg>
-              </span>
-            )}
           </div>
         )}
 
@@ -533,7 +471,7 @@ export function CenterRegisterForm({
         />
       </div>
 
-      {/* Row 4: Password & Confirm Password */}
+      {!googleProfile && form.password && <p className="text-xs text-zinc-300" aria-live="polite">Password length · {Array.from(form.password).length}/8 minimum.</p>}
       {!googleProfile && (
       <div className="grid grid-cols-2 gap-2">
         <div className="relative">
@@ -542,7 +480,7 @@ export function CenterRegisterForm({
             name="password"
             type={showPassword ? "text" : "password"}
             autoComplete="new-password"
-            minLength={8}
+            minLength={15}
             maxLength={128}
             required
             value={form.password}
@@ -576,7 +514,7 @@ export function CenterRegisterForm({
             name="confirmPassword"
             type={showConfirm ? "text" : "password"}
             autoComplete="new-password"
-            minLength={8}
+            minLength={15}
             maxLength={128}
             required
             value={form.confirmPassword}
@@ -606,22 +544,7 @@ export function CenterRegisterForm({
       </div>
       )}
 
-      {!googleProfile && emailStatus === "registered" && (
-        <div
-          className="text-xs text-amber-800 text-center font-medium bg-amber-50 border border-amber-200 rounded-full py-1 px-3 flex items-center justify-center gap-1.5"
-          role="alert"
-        >
-          <span>This email is already registered.</span>
-          <Link
-            href="/center-admin/login"
-            className="text-[#e3f98a] hover:text-[#d2f55a] font-bold underline"
-          >
-            Log in →
-          </Link>
-        </div>
-      )}
-
-      {error && (googleProfile || emailStatus !== "registered") && (
+      {error && (
         <p
           className="text-xs text-red-600 text-center font-medium bg-red-50 border border-red-200 rounded-full py-1 px-3"
           role="alert"

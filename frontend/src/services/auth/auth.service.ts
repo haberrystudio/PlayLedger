@@ -5,7 +5,12 @@ import {
   superAdminRequest,
 } from "../http/api-client";
 
-export async function centerLogin(credentials: { email: unknown; password: unknown }) {
+export async function centerLogin(credentials: {
+  email?: unknown;
+  password?: unknown;
+  factor?: unknown;
+  mfaToken?: unknown;
+}) {
   return centerAdminRequest("login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -13,7 +18,29 @@ export async function centerLogin(credentials: { email: unknown; password: unkno
   });
 }
 
+export async function startRestrictedPlatformMfa(enrollmentToken: string) {
+  return superAdminRequest("mfa/setup", {
+    method: "POST",
+    headers: authJsonHeaders(),
+    body: JSON.stringify({ enrollmentToken }),
+  });
+}
+
+export async function confirmRestrictedPlatformMfa(payload: {
+  enrollmentToken: string;
+  ticket: string;
+  code: string;
+}) {
+  return superAdminRequest("mfa/confirm", {
+    method: "POST",
+    headers: authJsonHeaders(),
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function centerGoogleAuth(payload: {
+  factor?: string;
+  proof?:string;
   idToken?: string;
   code?: string;
   redirectUri?: string;
@@ -86,6 +113,8 @@ export async function resetPasswordWithToken(data: {
   email: string;
   resetToken: string;
   newPassword: string;
+  confirmPassword:string;
+  factor:string;
 }) {
   const res = await centerAdminRequest("reset-password", {
     method: "POST",
@@ -101,7 +130,7 @@ export async function resetPasswordWithToken(data: {
   return { ok: true as const };
 }
 
-export async function superAdminLogin(credentials: { email: unknown; password: unknown }) {
+export async function superAdminLogin(credentials: { email: unknown; password: unknown; factor?: unknown }) {
   return superAdminRequest("login", {
     method: "POST",
     headers: authJsonHeaders(),

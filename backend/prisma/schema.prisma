@@ -23,10 +23,15 @@ model PlatformAdmin {
 }
 
 model PlatformSession {
-  tokenHash String        @id @map("token_hash")
-  adminId   BigInt        @map("admin_id")
-  expiresAt DateTime      @map("expires_at") @db.Timestamptz(6)
-  admin     PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  startedAt   DateTime      @default(now()) @map("started_at") @db.Timestamptz(6)
+  lastSeen    DateTime      @default(now()) @map("last_seen") @db.Timestamptz(6)
+  stepUpAt    DateTime?     @map("step_up_at") @db.Timestamptz(6)
+  deviceLabel String?       @map("device_label")
+  ipPrefix    String?       @map("ip_prefix")
+  tokenHash   String        @id @map("token_hash")
+  adminId     BigInt        @map("admin_id")
+  expiresAt   DateTime      @map("expires_at") @db.Timestamptz(6)
+  admin       PlatformAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([expiresAt], map: "platform_sessions_expiry_idx")
   @@map("platform_sessions")
@@ -120,6 +125,8 @@ model Venue {
 }
 
 model CenterAdmin {
+  googleSub     String?         @unique @map("google_sub")
+  hasPassword   Boolean         @default(true) @map("has_password")
   id            String          @id @default(uuid())
   orgId         String          @map("org_id")
   venueId       String          @map("venue_id")
@@ -140,11 +147,16 @@ model CenterAdmin {
 }
 
 model CenterSession {
-  tokenHash String      @id @map("token_hash")
-  adminId   String      @map("admin_id")
-  venueId   String      @map("venue_id")
-  expiresAt DateTime    @map("expires_at") @db.Timestamptz(6)
-  admin     CenterAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  startedAt   DateTime    @default(now()) @map("started_at") @db.Timestamptz(6)
+  lastSeen    DateTime    @default(now()) @map("last_seen") @db.Timestamptz(6)
+  stepUpAt    DateTime?   @map("step_up_at") @db.Timestamptz(6)
+  deviceLabel String?     @map("device_label")
+  ipPrefix    String?     @map("ip_prefix")
+  tokenHash   String      @id @map("token_hash")
+  adminId     String      @map("admin_id")
+  venueId     String      @map("venue_id")
+  expiresAt   DateTime    @map("expires_at") @db.Timestamptz(6)
+  admin       CenterAdmin @relation(fields: [adminId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([expiresAt], map: "center_sessions_expiry_idx")
   @@index([venueId], map: "center_sessions_venue_idx")
@@ -710,4 +722,55 @@ model MembershipEntry {
 
   @@index([subscriptionId, createdAt])
   @@map("membership_entries")
+}
+
+model AuthThrottle {
+  key String @id
+  hits Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  @@index([expiresAt])
+  @@map("auth_throttles")
+}
+
+model LoginFactor {
+ subject String @id
+ secret String
+ counter Int
+ recovery String[]
+ @@map("login_factors")
+}
+model LoginEvent {
+  id          String   @id @default(uuid())
+  subject     String
+  action      String
+  outcome     String   @default("info")
+  tenantId    String?  @map("tenant_id")
+  venueId     String?  @map("venue_id")
+  deviceLabel String?  @map("device_label")
+  ipPrefix    String?  @map("ip_prefix")
+  requestId   String?  @map("request_id")
+  riskSignals Json?    @map("risk_signals")
+  at          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([subject, at])
+  @@index([at])
+  @@index([action, at])
+  @@index([tenantId, at])
+  @@map("login_events")
+}
+
+model SecurityMail {
+  id           String   @id @default(uuid())
+  body         String
+  attempts     Int      @default(0)
+  due          DateTime @default(now()) @db.Timestamptz(6)
+  expires      DateTime @db.Timestamptz(6)
+  kind         String   @default("security")
+  deadLettered Boolean  @default(false) @map("dead_lettered")
+  lastError    String?  @map("last_error")
+  provider     String?
+
+  @@index([due])
+  @@index([deadLettered, due])
+  @@map("security_mail")
 }

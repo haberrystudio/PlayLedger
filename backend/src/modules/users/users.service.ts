@@ -26,9 +26,35 @@ export class UsersService {
     });
   }
 
+  async findCenterAccountById(id: string) {
+    return this.prisma.centerAdmin.findUnique({
+      where: { id },
+      include: {
+        venue: { select: { id: true, name: true, status: true } },
+        organization: {
+          select: {
+            id: true,
+            name: true,
+            status: true,
+            ownerEmail: true,
+            ownershipStatus: true,
+            subscription: { select: { status: true, plan: true, maxCenters: true, features: true } },
+          },
+        },
+      },
+    });
+  }
+
   async findPlatformAdminByEmail(email: string) {
     return this.prisma.platformAdmin.findUnique({
       where: { email: email.trim().toLowerCase(), enabled: true },
+      select: { id: true, email: true, name: true, role: true, passwordHash: true },
+    });
+  }
+
+  async findPlatformAdminById(id: bigint) {
+    return this.prisma.platformAdmin.findUnique({
+      where: { id, enabled: true },
       select: { id: true, email: true, name: true, role: true, passwordHash: true },
     });
   }

@@ -210,14 +210,36 @@ async function main() {
       return {action:'allow',overrideBrowserWindowOptions:{webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}}};
     return {action:'deny'};
   });
+  const { powerMonitor } = require('electron');
+  let locking = false;
+  async function lockCounter() {
+    if (locking || win.isDestroyed()) return;
+    locking = true;
+    try {
+      for(const other of BrowserWindow.getAllWindows()) {
+        if(other!==win && other.webContents.session===browser) other.destroy();
+      }
+      await browser.cookies.remove(origin,'haberry_center_session');
+      await win.loadURL(origin+(gateway.hasPin()?'/center-admin/unlock':'/center-admin/login'));
+      win.webContents.navigationHistory.clear();
+    } catch { if(!win.isDestroyed()) win.destroy(); }
+    finally {locking=false;}
+  }
+  function lockOnSleep() { if(gateway.hasPin()) void lockCounter(); }
+  powerMonitor.on('lock-screen',lockOnSleep);
+  powerMonitor.on('suspend',lockOnSleep);
+  const idleTimer=setInterval(()=>{
+    if(!win.isDestroyed() && powerMonitor.getSystemIdleTime()>=900 && !win.webContents.getURL().endsWith('/unlock')) lockOnSleep();
+  },15000);
+  win.once('closed',()=>{
+    clearInterval(idleTimer);
+    powerMonitor.removeListener('lock-screen',lockOnSleep);
+    powerMonitor.removeListener('suspend',lockOnSleep);
+  });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Counter',submenu:[
       {label:'Set offline PIN',click:()=>gateway.hasPin()?dialog.showMessageBox(win,{message:'A PIN is already set. Sign out of its account to remove it.'}):win.loadURL(origin+'/center-admin/setup-pin')},
-      {label:'Lock counter',accelerator:'Ctrl+Shift+L',click:async()=>{
-        await browser.cookies.remove(origin,'haberry_center_session');
-        await win.loadURL(origin+(gateway.hasPin()?'/center-admin/unlock':'/center-admin/login'));
-        win.webContents.navigationHistory.clear();
-      }},
+      {label:'Lock counter',accelerator:'Ctrl+Shift+L',click:lockCounter},
       {label:'Back up local data',click:async()=>{
         try { const target=await gateway.backup(); dialog.showMessageBox(win,{message:'Local backup saved',detail:target}); }
         catch { dialog.showErrorBox('Backup failed','Check free space and folder permissions.'); }

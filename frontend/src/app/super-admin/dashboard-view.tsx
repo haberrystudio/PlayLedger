@@ -529,6 +529,7 @@ export function DashboardView({
               </div>
             </div>
 
+            <a className="text-xs text-zinc-300 hover:text-white" href="/super-admin/security">Security</a>
             <form action={signOut}>
               <button
                 type="submit"

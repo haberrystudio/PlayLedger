@@ -5,6 +5,7 @@ import { resetCenterPasswordAction } from "../actions";
 
 export function ResetPasswordForm() {
   const [newPassword, setNewPassword] = useState("");
+  const [factor,setFactor]=useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -16,8 +17,8 @@ export function ResetPasswordForm() {
     if (isUpdating) return;
     setError("");
 
-    if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters.");
+    if (newPassword.length < 15) {
+      setError("Password must be at least 15 characters.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -27,7 +28,7 @@ export function ResetPasswordForm() {
 
     setIsUpdating(true);
     try {
-      const res = await resetCenterPasswordAction({ newPassword });
+      const res = await resetCenterPasswordAction({ newPassword, confirmPassword, factor });
       if (res && !res.ok) {
         setError(res.error);
       }
@@ -41,13 +42,14 @@ export function ResetPasswordForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3.5 w-full">
+      {newPassword && <p className="text-xs text-zinc-300" aria-live="polite">Password length · {Array.from(newPassword).length}/8 minimum.</p>}
       <div className="relative">
         <input
           id="newPassword"
           name="newPassword"
           type={showNew ? "text" : "password"}
           autoComplete="new-password"
-          minLength={8}
+          minLength={15}
           maxLength={128}
           required
           autoFocus
@@ -82,7 +84,7 @@ export function ResetPasswordForm() {
           name="confirmPassword"
           type={showConfirm ? "text" : "password"}
           autoComplete="new-password"
-          minLength={8}
+          minLength={15}
           maxLength={128}
           required
           value={confirmPassword}
@@ -110,6 +112,7 @@ export function ResetPasswordForm() {
         </button>
       </div>
 
+      <input name="factor" value={factor} onChange={e=>setFactor(e.target.value)} autoComplete="one-time-code" maxLength={24} placeholder="Authenticator or recovery code (if enabled)" aria-label="Authenticator or recovery code" className="w-full rounded-full border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm text-white" />
       {error && (
         <p
           className="text-xs text-red-600 text-center font-medium bg-red-50 border border-red-200 rounded-full py-1.5 px-3"

@@ -53,6 +53,7 @@ export async function requestRegisterOtp(data: {
   }
   const payload = (await res.json()) as {
     otpSent: boolean;
+    challengeId: string;
     email: string;
     expiresInSeconds: number;
   };
@@ -77,13 +78,14 @@ export async function resendRegisterOtp(data: Record<string, unknown>) {
   }
   const payload = (await res.json()) as {
     otpSent: boolean;
+    challengeId: string;
     email: string;
     expiresInSeconds: number;
   };
   return { ok: true as const, ...payload };
 }
 
-export async function verifyRegisterOtp(data: { email: string; otp: string }) {
+export async function verifyRegisterOtp(data: { email: string; otp: string; challengeId: string }) {
   const res = await centerAdminRequest("register/verify-otp", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

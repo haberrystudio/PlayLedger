@@ -49,8 +49,8 @@ export function ForgotPasswordForm() {
       setEmail(res.email);
       setOtp("");
       setStep("otp");
-      setResendCooldown(30);
-      setInfo(`6-digit reset OTP sent to ${res.email}`);
+      setResendCooldown(60);
+      setInfo("If your account is eligible, check your inbox for a reset code.");
     } catch (err: any) {
       setError(err?.message || "Could not send reset OTP.");
     } finally {
@@ -70,8 +70,8 @@ export function ForgotPasswordForm() {
         return;
       }
       setOtp("");
-      setResendCooldown(30);
-      setInfo(`Fresh reset OTP sent to ${res.email}`);
+      setResendCooldown(60);
+      setInfo("If your account is eligible, check your inbox for a reset code.");
     } catch (err: any) {
       setError(err?.message || "Failed to resend reset OTP.");
     } finally {

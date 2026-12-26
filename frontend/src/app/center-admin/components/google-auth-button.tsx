@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { centerGoogleAuthAction } from "../actions";
+import { beginGoogleSignIn, centerGoogleAuthAction } from "../actions";
 
 declare global {
   interface Window {
@@ -17,6 +17,7 @@ declare global {
         id?: {
           initialize: (options: {
             client_id: string;
+            nonce:string;
             callback: (response: { credential?: string }) => void;
             ux_mode?: "popup" | "redirect";
           }) => void;
@@ -92,17 +93,22 @@ function GoogleIcon() {
 }
 
 export function GoogleAuthButton({
+  onCredential,
+  onMfaRequired,
   mode = "login",
   disabled = false,
   compact = false,
   onError,
 }: {
+  onCredential?: (idToken:string)=>Promise<void>;
+  onMfaRequired?: (mfaToken: string) => void;
   mode?: "login" | "register";
   disabled?: boolean;
   compact?: boolean;
   onError?: (message: string) => void;
 }) {
   const [envKind, setEnvKind] = useState<"unknown" | "desktop" | "web" | "unavailable">("unknown");
+  const [attempt,setAttempt]=useState(0);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
   const [gsiReady, setGsiReady] = useState(false);
@@ -143,10 +149,13 @@ export function GoogleAuthButton({
     async function initWebButton() {
       try {
         await loadGsiScript();
+        if(cancelled)return;
+        const nonce=await beginGoogleSignIn();
         if (cancelled || !buttonHostRef.current || !window.google?.accounts?.id) return;
 
         window.google.accounts.id.initialize({
           client_id: WEB_CLIENT_ID,
+          nonce,
           ux_mode: "popup",
           callback: async (response) => {
             if (!response.credential) {
@@ -156,7 +165,12 @@ export function GoogleAuthButton({
             setLocalError("");
             setBusy(true);
             try {
-              const res = await centerGoogleAuthAction({ idToken: response.credential });
+              if(onCredential)return await onCredential(response.credential);
+              const res = await centerGoogleAuthAction({ factor: document.querySelector<HTMLInputElement>('input[name="factor"]')?.value, idToken: response.credential });
+              if (res && "mfaRequired" in res && res.mfaRequired && res.mfaToken) {
+                onMfaRequired?.(res.mfaToken);
+                return;
+              }
               if (res && !res.ok) {
                 reportError(res.error);
               }
@@ -165,6 +179,7 @@ export function GoogleAuthButton({
               reportError(err?.message || "Could not sign in with Google.");
             } finally {
               setBusy(false);
+              if(!cancelled)setAttempt(n=>n+1);
             }
           },
         });
@@ -190,9 +205,10 @@ export function GoogleAuthButton({
     return () => {
       cancelled = true;
     };
-  }, [envKind, mode]);
+  }, [envKind, mode, attempt]);
 
   const handleDesktopClick = async () => {
+    if(onCredential)return reportError("Link Google from the web dashboard.");
     if (busy || disabled || !window.counterAuth) return;
     setLocalError("");
     setBusy(true);
@@ -202,11 +218,15 @@ export function GoogleAuthButton({
         reportError(desktopAuth.error);
         return;
       }
-      const res = await centerGoogleAuthAction({
+      const res = await centerGoogleAuthAction({ factor: document.querySelector<HTMLInputElement>('input[name="factor"]')?.value,
         code: desktopAuth.code,
         redirectUri: desktopAuth.redirectUri,
         codeVerifier: desktopAuth.codeVerifier,
       });
+      if (res && "mfaRequired" in res && res.mfaRequired && res.mfaToken) {
+        onMfaRequired?.(res.mfaToken);
+        return;
+      }
       if (res && !res.ok) {
         reportError(res.error);
       }

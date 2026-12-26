@@ -1,15 +1,169 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { signIn } from "../actions";
+import { useActionState, useEffect, useState } from "react";
+import {
+  confirmPlatformMfaEnrollAction,
+  signIn,
+  startPlatformMfaEnrollAction,
+} from "../actions";
 
 export function LoginForm() {
-  const [error, action, pending] = useActionState(signIn, "");
+  const [stateMsg, action, pending] = useActionState(signIn, "");
   const [showPassword, setShowPassword] = useState(false);
+
+  // Restricted mandatory MFA enrollment state (no full session granted until enrolled)
+  const enrollmentToken = stateMsg.startsWith("MFA_ENROLL:")
+    ? stateMsg.slice("MFA_ENROLL:".length)
+    : "";
+  const [enrollDraft, setEnrollDraft] = useState<{
+    manualKey: string;
+    qrDataUrl: string;
+    ticket: string;
+  } | null>(null);
+  const [enrollCode, setEnrollCode] = useState("");
+  const [enrollError, setEnrollError] = useState("");
+  const [enrollBusy, setEnrollBusy] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!enrollmentToken) return;
+    let active = true;
+    setEnrollError("");
+    void startPlatformMfaEnrollAction(enrollmentToken).then((res) => {
+      if (!active) return;
+      if (!res.ok) {
+        setEnrollError(res.error);
+        return;
+      }
+      setEnrollDraft({
+        manualKey: res.manualKey,
+        qrDataUrl: res.qrDataUrl,
+        ticket: res.ticket,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [enrollmentToken]);
+
+  const error = stateMsg.startsWith("MFA_ENROLL:") ? "" : stateMsg;
+
+  if (recoveryCodes.length > 0) {
+    return (
+      <div className="space-y-4 w-full rounded-2xl border border-orange-500/40 bg-zinc-900 p-5 text-zinc-100">
+        <h2 className="text-base font-bold text-orange-400">
+          Authenticator enabled — save your recovery codes
+        </h2>
+        <p className="text-xs text-zinc-400">
+          Each code works once. Store these privately before continuing to sign in.
+        </p>
+        <pre className="rounded-xl bg-black/60 p-3 text-xs font-mono text-orange-200 overflow-x-auto">
+          {recoveryCodes.join("\n")}
+        </pre>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void navigator.clipboard?.writeText(recoveryCodes.join("\n"))}
+            className="flex-1 rounded-full border border-zinc-700 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+          >
+            Copy codes
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const blob = new Blob([recoveryCodes.join("\n") + "\n"], {
+                type: "text/plain",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "playledger-superadmin-recovery-codes.txt";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="flex-1 rounded-full border border-zinc-700 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+          >
+            Download .txt
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="w-full rounded-full bg-orange-500 hover:bg-orange-400 text-zinc-950 font-bold py-2.5 text-sm cursor-pointer"
+        >
+          Continue to MFA Sign-In
+        </button>
+      </div>
+    );
+  }
+
+  if (enrollmentToken) {
+    return (
+      <div className="space-y-3 w-full rounded-2xl border border-orange-500/40 bg-zinc-900 p-5 text-zinc-100">
+        <p className="text-xs font-bold uppercase tracking-wider text-orange-400">
+          Mandatory Platform MFA Setup
+        </p>
+        <p className="text-xs text-zinc-400">
+          Scan this QR code or enter the manual key in Google Authenticator, Microsoft Authenticator, or Authy, then confirm with a 6-digit code.
+        </p>
+        {enrollDraft?.qrDataUrl && (
+          <div className="flex justify-center bg-white rounded-xl p-2 w-fit mx-auto">
+            <img
+              src={enrollDraft.qrDataUrl}
+              alt="Platform MFA QR code"
+              className="w-40 h-40"
+            />
+          </div>
+        )}
+        {enrollDraft?.manualKey && (
+          <code className="block rounded-xl bg-black/50 p-2.5 text-[11px] font-mono text-orange-200 break-all text-center">
+            {enrollDraft.manualKey}
+          </code>
+        )}
+        <input
+          type="text"
+          inputMode="numeric"
+          maxLength={6}
+          value={enrollCode}
+          onChange={(e) => setEnrollCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+          placeholder="Enter 6-digit code"
+          aria-label="6-digit authenticator code"
+          className="w-full rounded-full bg-zinc-950 border border-zinc-700 px-5 py-2.5 text-center font-mono text-sm text-white outline-none focus:border-orange-500"
+        />
+        {enrollError && (
+          <p className="text-xs text-red-400 text-center" role="alert">
+            {enrollError}
+          </p>
+        )}
+        <button
+          type="button"
+          disabled={enrollBusy || !enrollDraft || enrollCode.length !== 6}
+          onClick={async () => {
+            if (!enrollDraft) return;
+            setEnrollBusy(true);
+            setEnrollError("");
+            const res = await confirmPlatformMfaEnrollAction({
+              enrollmentToken,
+              ticket: enrollDraft.ticket,
+              code: enrollCode,
+            });
+            setEnrollBusy(false);
+            if (!res.ok) {
+              setEnrollError(res.error);
+              return;
+            }
+            setRecoveryCodes(res.codes || []);
+          }}
+          className="w-full rounded-full bg-orange-500 hover:bg-orange-400 text-zinc-950 font-bold py-2.5 text-sm disabled:opacity-50 cursor-pointer"
+        >
+          {enrollBusy ? "Activating MFA…" : "Verify & Activate MFA"}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <form action={action} className="space-y-4 w-full">
-      {/* Work Email / Username Pill Input */}
       <div className="relative">
         <input
           id="email"
@@ -32,7 +186,6 @@ export function LoginForm() {
         </span>
       </div>
 
-      {/* Password Pill Input */}
       <div className="relative">
         <input
           id="password"
@@ -64,6 +217,14 @@ export function LoginForm() {
         </button>
       </div>
 
+      <input
+        name="factor"
+        autoComplete="one-time-code"
+        maxLength={24}
+        placeholder="Authenticator or recovery code (required if enrolled)"
+        aria-label="Authenticator or recovery code"
+        className="w-full rounded-full border border-zinc-700 bg-zinc-900 px-5 py-3 text-sm text-white"
+      />
       {error && (
         <p
           role="alert"

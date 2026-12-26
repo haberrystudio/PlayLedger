@@ -15,6 +15,9 @@ export class PlatformAuthGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<Record<string, any>>();
     const authorization = req.headers?.authorization as string | undefined;
     req.platformPrincipal = await this.access.resolvePlatformPrincipal(authorization);
+    if (['PATCH','POST','DELETE'].includes(req.method) && /\/(?:platform-admins|devices|center-admins|releases|organizations|venues)(?:\/|$)/.test(req.route?.path||req.path)) {
+      await this.access.requireFresh(authorization,true);
+    }
     return true;
   }
 }
@@ -40,6 +43,9 @@ export class CenterAuthGuard implements CanActivate {
       requireMembership,
     );
     req.centerPrincipal = principal;
+    if (['PATCH','POST','DELETE'].includes(req.method) && /\/staff(?:\/|$)/.test(req.route?.path||req.path)) {
+      await this.access.requireFresh(authorization,false);
+    }
 
     const requiredPerms = this.reflector.getAllAndOverride<AppPermission[]>(
       PERMISSIONS_KEY,

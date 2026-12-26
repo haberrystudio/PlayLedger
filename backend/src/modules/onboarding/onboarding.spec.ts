@@ -1,5 +1,6 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { OAuth2Client } from 'google-auth-library';
+import { challengeHash } from '../../common/crypto/challenge';
 import { createHash, createHmac } from 'node:crypto';
 import { AccessService } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
@@ -40,6 +41,8 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     };
 
     const mockPrisma: any = {
+      loginFactor:{findUnique:jest.fn(async()=>null)}, loginEvent:{create:jest.fn()},
+      authThrottle: { createMany:jest.fn(async()=>({count:1})), upsert: jest.fn(async () => ({ hits: 1 })), deleteMany: jest.fn() },
       centerAdmin: { findUnique: jest.fn(async () => null) },
       emailOtp: {
         deleteMany: jest.fn(async () => ({ count: 0 })),
@@ -54,10 +57,11 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
         }),
         delete: jest.fn(async () => ({})),
       },
-      $transaction: jest.fn(async (fn) => fn(mockTx)),
+      $transaction: jest.fn(async (fn) => Array.isArray(fn) ? Promise.all(fn) : fn(mockTx)),
     };
 
     const mockMailer: any = {
+      notify:jest.fn(),
       sendRegistrationOtp: jest.fn(async (params) => {
         sentOtp = params.otp;
       }),
@@ -86,22 +90,26 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
       country: 'India',
       state: 'Karnataka',
       district: 'Bengaluru Urban',
-      password: 'Password@123',
+      password: 'Mango-club-lantern-47',
     });
 
     expect(reqRes.otpSent).toBe(true);
     expect(sentOtp).toMatch(/^\d{6}$/);
     expect(storedOtpRow.codeHash).toBe(
-      createHash('sha256').update(`${sentOtp}:rohan@playarena.in`).digest('hex'),
+      challengeHash('center_register', 'rohan@playarena.in', sentOtp),
     );
 
     await expect(
-      onboarding.verifyRegistrationOtp({ email: 'rohan@playarena.in', otp: '000000' }),
+      onboarding.verifyRegistrationOtp({ email: 'rohan@playarena.in', otp: '000000', challengeId: reqRes.challengeId }),
     ).rejects.toThrow(BadRequestException);
     expect(storedOtpRow.attempts).toBe(1);
 
-    await onboarding.resendRegistrationOtp({ email: 'rohan@playarena.in' });
+    const resent = await onboarding.resendRegistrationOtp({ email: 'rohan@playarena.in' });
+    await expect(onboarding.verifyRegistrationOtp({
+      email: 'rohan@playarena.in', otp: sentOtp, challengeId: 'other-browser',
+    })).rejects.toThrow(BadRequestException);
     const verified = await onboarding.verifyRegistrationOtp({
+      challengeId: resent.challengeId,
       email: 'rohan@playarena.in',
       otp: sentOtp,
     });
@@ -131,6 +139,8 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     let usedAt: Date | null = null;
 
     const mockPrisma: any = {
+      loginFactor:{findUnique:jest.fn(async()=>null)}, loginEvent:{create:jest.fn()},
+      authThrottle: { createMany:jest.fn(async()=>({count:1})), upsert: jest.fn(async () => ({ hits: 1 })), deleteMany: jest.fn() },
       centerSession: {
         findUnique: jest.fn(async () => ({
           tokenHash: 'hash',
@@ -255,6 +265,8 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
   it('allows owner to create staff logins and blocks staff from owner endpoints', async () => {
     const createdStaffRows: any[] = [];
     const mockPrisma: any = {
+      loginFactor:{findUnique:jest.fn(async()=>null)}, loginEvent:{create:jest.fn()},
+      authThrottle: { createMany:jest.fn(async()=>({count:1})), upsert: jest.fn(async () => ({ hits: 1 })), deleteMany: jest.fn() },
       centerSession: {
         findUnique: jest.fn(async ({ where }) => {
           const isStaffToken =
@@ -364,6 +376,8 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     const updatedPasswords: string[] = [];
 
     const mockPrisma: any = {
+      loginFactor:{findUnique:jest.fn(async()=>null)}, loginEvent:{create:jest.fn()},
+      authThrottle: { createMany:jest.fn(async()=>({count:1})), upsert: jest.fn(async () => ({ hits: 1 })), deleteMany: jest.fn() },
       centerAdmin: {
         findUnique: jest.fn(async ({ where }) =>
           where.email === 'rohan@playarena.in'
@@ -424,6 +438,7 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     };
 
     const mockMailer: any = {
+      notify:jest.fn(),
       sendPasswordResetOtp: jest.fn(async (params) => {
         sentResetOtp = params.otp;
       }),
@@ -434,14 +449,15 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
 
     await expect(
       auth.requestPasswordResetOtp({ email: 'unknown@playarena.in' }),
-    ).rejects.toThrow(NotFoundException);
+    ).resolves.toEqual({ otpSent: true, email: "unknown@playarena.in", expiresInSeconds: 300 });
+    expect(mockMailer.sendPasswordResetOtp).not.toHaveBeenCalled();
 
     const reqRes = await auth.requestPasswordResetOtp({ email: 'rohan@playarena.in' });
     expect(reqRes.otpSent).toBe(true);
     expect(sentResetOtp).toMatch(/^\d{6}$/);
 
     await expect(
-      auth.verifyPasswordResetOtp({ email: 'rohan@playarena.in', otp: '111111' }),
+      auth.verifyPasswordResetOtp({ email: 'rohan@playarena.in', otp: '000000' }),
     ).rejects.toThrow(BadRequestException);
 
     const verifyRes = await auth.verifyPasswordResetOtp({
@@ -449,6 +465,14 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
       otp: sentResetOtp,
     });
     expect(verifyRes.verified).toBe(true);
+    await expect(auth.verifyPasswordResetOtp({
+      email: 'rohan@playarena.in', otp: sentResetOtp,
+    })).rejects.toThrow(BadRequestException);
+    await expect(auth.resetPasswordWithToken({
+      email: 'rohan@playarena.in', resetToken: verifyRes.resetToken,
+      newPassword: 'short', confirmPassword: 'short',
+    })).rejects.toThrow(BadRequestException);
+    expect(updatedPasswords).toHaveLength(0);
 
     const resetRes = await auth.resetPasswordWithToken({
       email: 'rohan@playarena.in',
@@ -457,6 +481,13 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
       confirmPassword: 'NewPassword@123',
     });
     expect(resetRes.reset).toBe(true);
+    await expect(auth.resetPasswordWithToken({
+      email: 'rohan@playarena.in', resetToken: verifyRes.resetToken,
+      newPassword: 'NewPassword@123', confirmPassword: 'NewPassword@123',
+    })).rejects.toThrow(BadRequestException);
+    expect(mockPrisma.emailOtp.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ usedAt: null, attempts: { lt: 5 }, expiresAt: { gt: expect.any(Date) } }),
+    }));
     expect(updatedPasswords.length).toBe(1);
     expect(mockPrisma.centerSession.deleteMany).toHaveBeenCalled();
   });
@@ -494,6 +525,8 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
     };
 
     const mockPrisma: any = {
+      loginFactor:{findUnique:jest.fn(async()=>null)}, loginEvent:{create:jest.fn()},
+      authThrottle: { createMany:jest.fn(async()=>({count:1})), upsert: jest.fn(async () => ({ hits: 1 })), deleteMany: jest.fn() },
       centerAdmin: {
         findUnique: jest.fn(async ({ where }) =>
           existingAdmin && where.email === existingAdmin.email ? existingAdmin : null,
@@ -526,7 +559,7 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
       ),
     };
 
-    const mockMailer: any = {};
+    const mockMailer: any = {notify:jest.fn()};
     const users = new UsersService(mockPrisma);
     const access = new AccessService(mockPrisma);
     const audit = new AuditService(mockPrisma);
@@ -535,17 +568,18 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
 
     const verifySpy = jest
       .spyOn(OAuth2Client.prototype, 'verifyIdToken')
-      .mockResolvedValue({
+      .mockImplementation((async () => ({
         getPayload: () => ({
           email: 'NewOwner@gmail.com',
           email_verified: true,
           name: 'New Owner',
+          nonce: createHash('sha256').update('a'.repeat(64)).digest('hex'),
           sub: 'google-sub-123',
         }),
-      } as any);
+      })) as any);
 
     try {
-      const firstResult = await auth.googleAuth({ idToken: 'fake-id-token' });
+      const firstResult = await auth.googleAuth({ idToken: 'fake-id-token',proof:'a'.repeat(64) });
       expect(firstResult.status).toBe('needs_registration');
       if (firstResult.status !== 'needs_registration') throw new Error('Expected registration step');
       expect(firstResult.profile).toEqual({
@@ -586,7 +620,9 @@ describe('Onboarding, Auth, Membership & RBAC regressions', () => {
         },
       };
 
-      const loginResult = await auth.googleAuth({ idToken: 'fake-id-token' });
+      await expect(auth.googleAuth({ idToken: 'fake-id-token',proof:'a'.repeat(64) })).rejects.toThrow('not linked');
+      existingAdmin.googleSub = 'google-sub-123';
+      const loginResult = await auth.googleAuth({ idToken: 'fake-id-token',proof:'a'.repeat(64) });
       expect(loginResult.status).toBe('authenticated');
       if (loginResult.status !== 'authenticated') throw new Error('Expected authenticated session');
       expect(loginResult.token).toHaveLength(64);

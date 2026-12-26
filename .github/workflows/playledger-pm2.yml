@@ -71,6 +71,11 @@ jobs:
       - name: Prepare Test Database
         run: npx --no-install prisma db push --skip-generate
 
+      - name: Install partial OTP index and exercise PostgreSQL concurrency
+        run: |
+          npx --no-install prisma db execute --schema prisma/schema.prisma --file prisma/active-otp-index.sql
+          node -r ts-node/register/transpile-only test/auth-concurrency.cjs
+
       - name: Run Tests
         run: npm test -- --runInBand
 

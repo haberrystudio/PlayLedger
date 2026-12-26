@@ -11,7 +11,24 @@ import { loadAppEnv } from './config/env.config';
 
 async function bootstrap() {
   const env = loadAppEnv();
+  if (process.env.NODE_ENV === 'production') {
+    if ((process.env.AUTH_HMAC_SECRET?.trim().length ?? 0) < 32) {
+      throw new Error('Set AUTH_HMAC_SECRET to a random secret of at least 32 characters.');
+    }
+    if (!/^[a-f0-9]{64}$/i.test(process.env.IDENTITY_KEY?.trim() || '')) {
+      throw new Error('Set IDENTITY_KEY to 32 random bytes in hex.');
+    }
+  }
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Only trust X-Forwarded-* headers when explicitly configured behind a reverse proxy.
+  const trustProxy = process.env.TRUST_PROXY?.trim();
+  if (trustProxy === 'true' || trustProxy === '1') {
+    app.set('trust proxy', 1);
+  } else if (trustProxy && /^\d+$/.test(trustProxy)) {
+    app.set('trust proxy', Number(trustProxy));
+  } else {
+    app.set('trust proxy', false);
+  }
   // The API only serves JSON, so these headers are safe on every response.
   app.disable('x-powered-by');
   app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -19,6 +36,7 @@ async function bootstrap() {
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader(
         'Strict-Transport-Security',

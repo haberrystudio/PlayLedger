@@ -67,6 +67,37 @@ export function resolveMaxCentersEntitlement(
 export class AccessService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async requireFresh(authorization: string | undefined, platform: boolean) {
+    const cutoff = new Date(Date.now() - 10 * 60_000);
+    const where = {
+      tokenHash: extractBearerDigest(authorization),
+      OR: [{ stepUpAt: { gt: cutoff } }, { stepUpAt: null, startedAt: { gt: cutoff } }],
+    };
+    const recent = platform
+      ? await this.prisma.platformSession.findFirst({ where })
+      : await this.prisma.centerSession.findFirst({ where });
+    if (!recent) {
+      throw new ForbiddenException(
+        'Recent verification required. Confirm your credentials in Security settings or sign in again.',
+      );
+    }
+  }
+
+  async markStepUp(tokenHash: string, platform: boolean) {
+    const now = new Date();
+    if (platform) {
+      await this.prisma.platformSession.updateMany({
+        where: { tokenHash },
+        data: { stepUpAt: now, lastSeen: now },
+      });
+    } else {
+      await this.prisma.centerSession.updateMany({
+        where: { tokenHash },
+        data: { stepUpAt: now, lastSeen: now },
+      });
+    }
+  }
+
   async resolvePlatformPrincipal(authorization?: string): Promise<PlatformPrincipal> {
     const tokenHash = extractBearerDigest(authorization);
     const session = await this.prisma.platformSession.findUnique({
@@ -76,10 +107,32 @@ export class AccessService {
         admin: { enabled: true },
       },
       select: {
+        lastSeen: true,
         admin: { select: { id: true, email: true, name: true, role: true } },
       },
     });
     if (!session) throw new UnauthorizedException();
+    if (session.lastSeen && Date.now() - session.lastSeen.getTime() > 900_000) {
+      await this.prisma.platformSession.deleteMany({ where: { tokenHash } });
+      throw new UnauthorizedException('Session timed out due to inactivity.');
+    }
+    if (session.lastSeen && Date.now() - session.lastSeen.getTime() > 60_000) {
+      const touched = await this.prisma.platformSession.updateMany({
+        where: { tokenHash, lastSeen: { gt: new Date(Date.now() - 900_000) } },
+        data: { lastSeen: new Date() },
+      });
+      if (!touched.count) throw new UnauthorizedException();
+    }
+    if (
+      Math.random() < 0.01 &&
+      typeof this.prisma.platformSession.deleteMany === 'function'
+    ) {
+      void Promise.resolve(
+        this.prisma.platformSession.deleteMany({
+          where: { expiresAt: { lte: new Date() } },
+        }),
+      ).catch(() => undefined);
+    }
     return {
       ...session.admin,
       canonicalRole: 'SUPER_ADMIN',
@@ -124,6 +177,27 @@ export class AccessService {
     });
     if (!session) throw new UnauthorizedException('Session expired or invalid.');
 
+    if (session.lastSeen && Date.now() - session.lastSeen.getTime() > 3_600_000) {
+      await this.prisma.centerSession.deleteMany({ where: { tokenHash } });
+      throw new UnauthorizedException('Session timed out due to inactivity.');
+    }
+    if (session.lastSeen && Date.now() - session.lastSeen.getTime() > 60_000) {
+      const touched = await this.prisma.centerSession.updateMany({
+        where: { tokenHash, lastSeen: { gt: new Date(Date.now() - 3_600_000) } },
+        data: { lastSeen: new Date() },
+      });
+      if (!touched.count) throw new UnauthorizedException();
+    }
+    if (
+      Math.random() < 0.01 &&
+      typeof this.prisma.centerSession.deleteMany === 'function'
+    ) {
+      void Promise.resolve(
+        this.prisma.centerSession.deleteMany({
+          where: { expiresAt: { lte: new Date() } },
+        }),
+      ).catch(() => undefined);
+    }
     const canonicalRole = resolveCanonicalRole({
       role: session.admin.role,
       canonicalRole: session.admin.canonicalRole,

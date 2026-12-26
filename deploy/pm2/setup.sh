@@ -23,6 +23,13 @@ if ! test -s /etc/playledger/backend.env; then
   install -m 600 /dev/null /etc/playledger/backend.env
   printf '%s\n' 'DATABASE_URL=' 'APP_MAIL=' 'APP_PASSWORD=' 'RAZORPAY_KEY_ID=' 'RAZORPAY_SECRET_KEY=' 'WORKER_BATCH_SIZE=5' 'WORKER_POLL_MS=5000' > /etc/playledger/backend.env
 fi
+# Keep one stable OTP key across restarts and API processes.
+if ! grep -q '^AUTH_HMAC_SECRET=' /etc/playledger/backend.env; then
+  python3 -c 'import secrets; print("\nAUTH_HMAC_SECRET=" + secrets.token_hex(32))' >> /etc/playledger/backend.env
+fi
+if ! grep -q '^IDENTITY_KEY=' /etc/playledger/backend.env; then
+  python3 -c 'import secrets; print("\nIDENTITY_KEY=" + secrets.token_hex(32))' >> /etc/playledger/backend.env
+fi
 if ! grep -Eq '^DATABASE_URL=postgres(ql)?://' /etc/playledger/backend.env; then
   echo 'Enter production values, save with Ctrl+O, Enter, then Ctrl+X.'
   nano /etc/playledger/backend.env

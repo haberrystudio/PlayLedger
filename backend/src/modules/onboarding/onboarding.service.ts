@@ -1,12 +1,19 @@
 import {
+  cooldown,
+  activeChallenge,
+  challengeFailure,
+  challengeHash,
+  recordSecurityEvent,
+  throttle,
+} from '../../common/crypto/challenge';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpException,
   Injectable,
 } from '@nestjs/common';
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { hashPassword } from '../../common/crypto/password';
+import { createHmac, randomBytes, randomUUID, randomInt, timingSafeEqual } from 'node:crypto';
+import { hashPassword, newPasswordHash } from '../../common/crypto/password';
 import { PrismaService } from '../../database/prisma.service';
 import { AccessService, digestToken, resolveMaxCentersEntitlement } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
@@ -22,10 +29,6 @@ const SESSION_SECONDS = 12 * 60 * 60;
 
 @Injectable()
 export class OnboardingService {
-  private windowEnds = 0;
-  private attempts = 0;
-  private accountAttempts = new Map<string, number>();
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly mailer: MailerService,
@@ -34,28 +37,12 @@ export class OnboardingService {
     private readonly audit: AuditService,
   ) {}
 
-  private limitAttempts(email: string) {
-    const now = Date.now();
-    if (now >= this.windowEnds) {
-      this.windowEnds = now + 60_000;
-      this.attempts = 0;
-      this.accountAttempts.clear();
-    }
-    const accountAttempts = this.accountAttempts.get(email) ?? 0;
-    if (accountAttempts >= 10 || this.attempts >= 80) {
-      throw new HttpException('Too many sign-in attempts. Try again shortly.', 429);
-    }
-    this.attempts++;
-    this.accountAttempts.set(email, accountAttempts + 1);
-  }
-
   async checkRegistrationEmailAvailability(rawEmail?: string) {
     const email = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || email.length > 254 || /[,;<>:]/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return { valid: false, registered: false };
     }
-    const registered = await this.users.emailExistsInCenterAccounts(email);
-    return { valid: true, registered };
+    return { valid: true, registered: false };
   }
 
   private parseCenterDetails(input: {
@@ -150,69 +137,64 @@ export class OnboardingService {
     const { name, centerName, orgName, phone, country, state, district, address } =
       this.parseCenterDetails(input);
 
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || email.length > 254 || /[,;<>:]/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new BadRequestException('Please enter a valid email address.');
     }
     if (password.length < 8 || password.length > 128) {
       throw new BadRequestException('Password must be 8-128 characters.');
     }
 
-    this.limitAttempts(email);
+    await throttle(this.prisma, 'register', email, 3, 900);
+    await cooldown(this.prisma, 'register',email);
 
+    const passwordHash = await newPasswordHash(password);
     const exists = await this.users.emailExistsInCenterAccounts(email);
     if (exists) {
-      throw new ConflictException('A center admin with this email already exists.');
+      return { otpSent: true, email, expiresInSeconds: 300, challengeId: randomUUID() };
     }
 
     const otp = randomInt(100000, 1000000).toString();
-    const passwordHash = await hashPassword(password);
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    const otpRow = await this.prisma.emailOtp.create({
-      data: {
-        email,
-        purpose: 'center_register',
-        codeHash: digestToken(`${otp}:${email}`),
-        payload: {
-          name,
-          centerName,
-          orgName,
-          phone,
-          country,
-          state,
-          district,
-          address,
-          passwordHash,
+    const [, otpRow] = await this.prisma.$transaction([
+      this.prisma.emailOtp.deleteMany({ where: { email, purpose: "center_register", usedAt: null } }),
+      this.prisma.emailOtp.create({
+        data: {
+          email,
+          purpose: 'center_register',
+          codeHash: challengeHash("center_register", email, otp),
+          payload: {
+            name,
+            centerName,
+            orgName,
+            phone,
+            country,
+            state,
+            district,
+            address,
+            passwordHash,
+          },
+          expiresAt,
         },
-        expiresAt,
-      },
-    });
+      }),
+    ]).catch(challengeFailure);
 
-    try {
-      await this.mailer.sendRegistrationOtp({
-        to: email,
-        otp,
-        centerName,
-        adminName: name,
-      });
-    } catch (err) {
-      await this.prisma.emailOtp.delete({ where: { id: otpRow.id } }).catch(() => undefined);
-      throw err;
-    }
-
-    await this.prisma.emailOtp.deleteMany({
-      where: {
-        email,
-        purpose: 'center_register',
-        usedAt: null,
-        id: { not: otpRow.id },
-      },
-    });
+    // Keep SMTP latency out of the public account lookup response.
+    await this.mailer.sendRegistrationOtp({
+      challengeId:otpRow.id,
+      to: email,
+      otp,
+      centerName,
+      adminName: name,
+    }).catch(() =>
+      this.prisma.emailOtp.deleteMany({ where: { id: otpRow.id } }).catch(() => undefined),
+    );
 
     return {
+      challengeId: otpRow.id,
       otpSent: true,
       email,
-      expiresInSeconds: 600,
+      expiresInSeconds: 300,
     };
   }
 
@@ -229,33 +211,22 @@ export class OnboardingService {
     }
 
     const email = input.email.trim().toLowerCase();
-    if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!email || email.length > 254 || /[,;<>:]/.test(email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw new BadRequestException('Please enter a valid email address.');
     }
 
+    if (typeof input.password === 'string') return this.requestRegistrationOtp(body);
+    await throttle(this.prisma, 'register', email, 3, 900);
+    await cooldown(this.prisma, 'register',email);
     const latest = await this.prisma.emailOtp.findFirst({
       where: { email, purpose: 'center_register', usedAt: null },
       orderBy: { createdAt: 'desc' },
     });
 
-    if (!latest) {
-      if (
-        typeof input.name === 'string' &&
-        typeof input.centerName === 'string' &&
-        typeof input.password === 'string'
-      ) {
-        return this.requestRegistrationOtp(body);
-      }
-      throw new BadRequestException(
-        'No pending registration found for this email. Please submit your details again.',
-      );
-    }
-
-    this.limitAttempts(email);
-
+    if (!latest || latest.expiresAt <= new Date()) return { otpSent: true, email, expiresInSeconds: 300, challengeId: randomUUID() };
     const exists = await this.users.emailExistsInCenterAccounts(email);
     if (exists) {
-      throw new ConflictException('A center admin with this email already exists.');
+      return { otpSent: true, email, expiresInSeconds: 300, challengeId: randomUUID() };
     }
 
     const draft = latest.payload as {
@@ -271,48 +242,44 @@ export class OnboardingService {
     };
 
     const otp = randomInt(100000, 1000000).toString();
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    const otpRow = await this.prisma.emailOtp.create({
-      data: {
-        email,
-        purpose: 'center_register',
-        codeHash: digestToken(`${otp}:${email}`),
-        payload: draft,
-        expiresAt,
-      },
-    });
+    const [, otpRow] = await this.prisma.$transaction([
+      this.prisma.emailOtp.deleteMany({ where: { email, purpose: "center_register", usedAt: null } }),
+      this.prisma.emailOtp.create({
+        data: {
+          email,
+          purpose: 'center_register',
+          codeHash: challengeHash("center_register", email, otp),
+          payload: draft,
+          expiresAt,
+        },
+      }),
+    ]).catch(challengeFailure);
 
-    try {
-      await this.mailer.sendRegistrationOtp({
-        to: email,
-        otp,
-        centerName: draft.centerName,
-        adminName: draft.name,
-      });
-    } catch (err) {
-      await this.prisma.emailOtp.delete({ where: { id: otpRow.id } }).catch(() => undefined);
-      throw err;
-    }
-
-    await this.prisma.emailOtp.deleteMany({
-      where: {
-        email,
-        purpose: 'center_register',
-        usedAt: null,
-        id: { not: otpRow.id },
-      },
-    });
+    // Keep SMTP latency out of the public account lookup response.
+    await this.mailer.sendRegistrationOtp({
+      challengeId:otpRow.id,
+      to: email,
+      otp,
+      centerName: draft.centerName,
+      adminName: draft.name,
+    }).catch(() =>
+      this.prisma.emailOtp.deleteMany({ where: { id: otpRow.id } }).catch(() => undefined),
+    );
 
     return {
+      challengeId: otpRow.id,
       otpSent: true,
       email,
-      expiresInSeconds: 600,
+      expiresInSeconds: 300,
     };
   }
 
   private async provisionCenterAccount(params: {
     otpRecordId: string;
+    googleSub?: string;
+    hasPassword: boolean;
     email: string;
     name: string;
     centerName: string;
@@ -337,7 +304,7 @@ export class OnboardingService {
 
     const created = await this.prisma.$transaction(async (tx) => {
       await tx.emailOtp.update({
-        where: { id: params.otpRecordId },
+        where: activeChallenge(params.otpRecordId),
         data: { usedAt: now },
       });
 
@@ -415,6 +382,8 @@ export class OnboardingService {
           role: 'center_admin',
           canonicalRole: 'OWNER',
           passwordHash: params.passwordHash,
+          hasPassword: params.hasPassword,
+          googleSub: params.googleSub,
           enabled: true,
         },
       });
@@ -424,6 +393,7 @@ export class OnboardingService {
           tokenHash: digestToken(token),
           adminId: admin.id,
           venueId: venue.id,
+          stepUpAt: now,
           expiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
         },
       });
@@ -443,7 +413,22 @@ export class OnboardingService {
       });
 
       return { org, venue, admin };
+    }).catch(challengeFailure);
+
+    await recordSecurityEvent(this.prisma, {
+      subject: 'center:' + created.admin.id,
+      action: params.googleSub ? 'Google account registered' : 'Account registered',
+      outcome: 'success',
+      tenantId: created.org.id,
+      venueId: created.venue.id,
     });
+    if (typeof this.mailer?.sendWelcomeEmail === 'function') {
+      void this.mailer.sendWelcomeEmail({
+        to: params.email,
+        adminName: created.admin.name,
+        centerName: created.venue.name,
+      });
+    }
 
     return {
       token,
@@ -465,40 +450,41 @@ export class OnboardingService {
   }
 
   async verifyRegistrationOtp(body: unknown) {
-    const input = body as { email?: unknown; otp?: unknown } | null;
+    const input = body as { email?: unknown; otp?: unknown; challengeId?: unknown } | null;
     if (typeof input?.email !== 'string' || typeof input.otp !== 'string') {
       throw new BadRequestException('Email and 6-digit OTP are required.');
     }
 
     const email = input.email.trim().toLowerCase();
     const otp = input.otp.trim();
-    if (!email || !/^\d{6}$/.test(otp)) {
+    if (!email || email.length > 254 || /[,;<>:]/.test(email) || !/^\d{6}$/.test(otp)) {
       throw new BadRequestException('Enter a valid 6-digit OTP code.');
     }
 
+    await throttle(this.prisma, "verify-center_register", email, 10);
     const record = await this.prisma.emailOtp.findFirst({
       where: { email, purpose: 'center_register', usedAt: null },
       orderBy: { createdAt: 'desc' },
     });
 
-    if (!record || record.expiresAt.getTime() <= Date.now()) {
-      throw new BadRequestException('OTP expired or not found. Please request a new code.');
+    if (!record || record.id !== input.challengeId || record.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException('Invalid or expired verification code.');
     }
 
     if (record.attempts >= 5) {
-      throw new BadRequestException('Too many incorrect OTP attempts. Please request a new code.');
+      throw new BadRequestException('Invalid or expired verification code.');
     }
 
     const expected = Buffer.from(record.codeHash, 'hex');
-    const actual = Buffer.from(digestToken(`${otp}:${email}`), 'hex');
+    const actual = Buffer.from(challengeHash("center_register", email, otp), 'hex');
     const match = expected.length === actual.length && timingSafeEqual(expected, actual);
 
     if (!match) {
       await this.prisma.emailOtp.update({
-        where: { id: record.id },
+        where: activeChallenge(record.id),
         data: { attempts: { increment: 1 } },
-      });
-      throw new BadRequestException('Invalid verification code. Please try again.');
+      }).catch(challengeFailure);
+      throw new BadRequestException('Invalid or expired verification code.');
     }
 
     const draft = record.payload as {
@@ -515,11 +501,12 @@ export class OnboardingService {
 
     const exists = await this.users.emailExistsInCenterAccounts(email);
     if (exists) {
-      throw new ConflictException('A center admin with this email already exists.');
+      throw new ConflictException('Please sign in or recover your account.');
     }
 
     return this.provisionCenterAccount({
       otpRecordId: record.id,
+      hasPassword: true,
       email,
       name: draft.name,
       centerName: draft.centerName,
@@ -568,8 +555,9 @@ export class OnboardingService {
     }
 
     const draft = record.payload as { email?: string; name?: string; googleSub?: string };
+    if (!draft.googleSub) throw new BadRequestException('Restart Google registration.');
     const email = (draft.email || record.email).trim().toLowerCase();
-    this.limitAttempts(email);
+    await throttle(this.prisma, 'google-register', email, 10);
 
     const details = this.parseCenterDetails({
       ...input,
@@ -585,7 +573,9 @@ export class OnboardingService {
 
     return this.provisionCenterAccount({
       otpRecordId: record.id,
+      hasPassword: false,
       email,
+      googleSub: draft.googleSub,
       name: details.name,
       centerName: details.centerName,
       orgName: details.orgName,

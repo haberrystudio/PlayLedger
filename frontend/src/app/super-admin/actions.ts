@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
+  confirmRestrictedPlatformMfa,
   createCenterAdmin,
   createOrganization,
   createPlatformAdmin,
@@ -14,6 +15,7 @@ import {
   resolveDeviceSync,
   sessionCookie,
   setSubscriptionStatus,
+  startRestrictedPlatformMfa,
   superAdminLogin,
   toggleReleasePause,
   updateCenterAdmin,
@@ -30,30 +32,72 @@ async function requireToken() {
 }
 
 export async function signIn(_previous: string, form: FormData) {
-  let session: { token: string; maxAge: number };
+  let payload: {
+    token?: string;
+    maxAge?: number;
+    mfaEnrollmentRequired?: boolean;
+    enrollmentToken?: string;
+  };
   try {
     const response = await superAdminLogin({
       email: form.get("email"),
       password: form.get("password"),
+      factor: form.get("factor"),
     });
     if (response.status === 429) return "Too many attempts. Try again in a minute.";
     if (response.status === 400 || response.status === 401) {
-      return "Invalid email or password.";
+      return "Check your email, password and authenticator or recovery code.";
     }
     if (!response.ok) return "Sign-in is temporarily unavailable.";
-    session = await response.json();
+    payload = await response.json();
   } catch {
     return "Sign-in is temporarily unavailable.";
   }
 
-  (await cookies()).set(sessionCookie, session.token, {
+  if (payload.mfaEnrollmentRequired && payload.enrollmentToken) {
+    return `MFA_ENROLL:${payload.enrollmentToken}`;
+  }
+
+  if (!payload.token || !payload.maxAge) {
+    return "Sign-in is temporarily unavailable.";
+  }
+
+  (await cookies()).set(sessionCookie, payload.token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
     path: "/",
-    maxAge: session.maxAge,
+    maxAge: payload.maxAge,
   });
   redirect("/super-admin");
+}
+
+export async function startPlatformMfaEnrollAction(enrollmentToken: string) {
+  try {
+    const res = await startRestrictedPlatformMfa(enrollmentToken);
+    if (!res.ok) {
+      return { ok: false as const, error: await extractApiError(res, "Unable to start MFA setup.") };
+    }
+    return { ok: true as const, ...(await res.json()) };
+  } catch {
+    return { ok: false as const, error: "Unable to start MFA setup." };
+  }
+}
+
+export async function confirmPlatformMfaEnrollAction(payload: {
+  enrollmentToken: string;
+  ticket: string;
+  code: string;
+}) {
+  try {
+    const res = await confirmRestrictedPlatformMfa(payload);
+    if (!res.ok) {
+      return { ok: false as const, error: await extractApiError(res, "Invalid or expired verification code.") };
+    }
+    return { ok: true as const, ...(await res.json()) };
+  } catch {
+    return { ok: false as const, error: "Could not complete MFA enrollment." };
+  }
 }
 
 export async function createOrganizationAction(data: Record<string, unknown>) {

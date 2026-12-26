@@ -1,5 +1,5 @@
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../common/crypto/password';
+import { newPasswordHash } from '../common/crypto/password';
 
 async function seedAdmin() {
   const email = process.env.PLATFORM_ADMIN_EMAIL?.trim().toLowerCase();
@@ -18,7 +18,7 @@ async function seedAdmin() {
   const database = new PrismaClient();
   try {
     const result = await database.platformAdmin.createMany({
-      data: { email, passwordHash: await hashPassword(password) },
+      data: { email, passwordHash: await newPasswordHash(password) },
       skipDuplicates: true,
     });
     console.log(

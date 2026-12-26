@@ -4,11 +4,13 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
-import { hashPassword } from '../../common/crypto/password';
+import { newPasswordHash } from '../../common/crypto/password';
 import { PrismaService } from '../../database/prisma.service';
 import { AccessService, type CenterPrincipal } from '../access/access.service';
 import { AuditService } from '../audit/audit.service';
+import { MailerService } from '../onboarding/mailer.service';
 
 @Injectable()
 export class TeamService {
@@ -16,6 +18,7 @@ export class TeamService {
     private readonly prisma: PrismaService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    @Optional() private readonly mailer?: MailerService,
   ) {}
 
   async getStaff(principal: CenterPrincipal) {
@@ -101,7 +104,7 @@ export class TeamService {
       );
     }
 
-    const passwordHash = await hashPassword(password);
+    const passwordHash = await newPasswordHash(password);
     const created = await this.prisma.centerAdmin.create({
       data: {
         orgId: principal.orgId,
@@ -135,6 +138,14 @@ export class TeamService {
       entityId: created.id,
       details: `Created ${role} account "${name}" (${email}) for "${venue.name}".`,
       reason: 'Owner created branch staff login credentials',
+    });
+
+    void this.mailer?.sendEmployeeInvitation({
+      to: email,
+      staffName: name,
+      centerName: venue.name,
+      roleLabel: canonicalRole === 'CENTER_ADMIN' ? 'Manager' : 'Staff',
+      invitedBy: principal.name,
     });
 
     return {
@@ -202,7 +213,7 @@ export class TeamService {
       if (input.password.length < 8 || input.password.length > 128) {
         throw new BadRequestException('New password must be 8-128 characters.');
       }
-      data.passwordHash = await hashPassword(input.password);
+      data.passwordHash = await newPasswordHash(input.password);
     }
 
     const updated = await this.prisma.centerAdmin.update({
@@ -221,7 +232,13 @@ export class TeamService {
       },
     });
 
-    if (data.enabled === false || data.passwordHash || data.venueId) {
+    if (
+      data.enabled === false ||
+      data.passwordHash ||
+      data.venueId ||
+      data.role ||
+      data.canonicalRole
+    ) {
       await this.prisma.centerSession.deleteMany({ where: { adminId: staffId } });
     }
 

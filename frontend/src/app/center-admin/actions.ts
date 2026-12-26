@@ -1,5 +1,6 @@
 "use server";
 
+import { createHash,randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -99,22 +100,32 @@ function redirectAfterCenterAuth(session: CenterAuthSessionPayload): never {
 }
 
 export async function centerSignIn(_previous: string, form: FormData) {
-  let session: CenterAuthSessionPayload;
+  let payload: CenterAuthSessionPayload & {
+    mfaRequired?: boolean;
+    mfaToken?: string;
+  };
   try {
     const response = await centerLogin({
       email: form.get("email"),
       password: form.get("password"),
+      factor: form.get("factor"),
+      mfaToken: form.get("mfaToken"),
     });
     if (response.status === 429) return "Too many attempts. Try again in a minute.";
     if (response.status === 400 || response.status === 401) {
-      return "Invalid email or password.";
+      return "Check your email, password and authenticator or recovery code.";
     }
     if (!response.ok) return "Sign-in is temporarily unavailable.";
-    session = await response.json();
+    payload = await response.json();
   } catch {
     return "Sign-in is temporarily unavailable.";
   }
 
+  if (payload.mfaRequired && payload.mfaToken) {
+    return `MFA_REQUIRED:${payload.mfaToken}`;
+  }
+
+  const session = payload;
   (await cookies()).set(centerSessionCookie, session.token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -126,7 +137,14 @@ export async function centerSignIn(_previous: string, form: FormData) {
   redirectAfterCenterAuth(session);
 }
 
+export async function beginGoogleSignIn(){
+ const proof=randomBytes(32).toString("hex");
+ (await cookies()).set("pl_google_proof",proof,{httpOnly:true,sameSite:"strict",secure:process.env.NODE_ENV==="production",maxAge:600,path:"/"});
+ return createHash("sha256").update(proof).digest("hex");
+}
+
 export async function centerGoogleAuthAction(payload: {
+  factor?: string;
   idToken?: string;
   code?: string;
   redirectUri?: string;
@@ -134,6 +152,7 @@ export async function centerGoogleAuthAction(payload: {
 }) {
   let data:
     | ({ status: "authenticated" } & CenterAuthSessionPayload)
+    | { status: "mfa_required"; mfaToken: string }
     | {
         status: "needs_registration";
         onboardingToken: string;
@@ -142,7 +161,7 @@ export async function centerGoogleAuthAction(payload: {
       };
 
   try {
-    const response = await centerGoogleAuth(payload);
+    const response = await centerGoogleAuth({...payload,proof:(await cookies()).get("pl_google_proof")?.value});
     if (!response.ok) {
       const err = (await response.json().catch(() => null)) as { message?: string | string[] } | null;
       const msg = Array.isArray(err?.message) ? err.message.join(", ") : err?.message;
@@ -156,6 +175,15 @@ export async function centerGoogleAuthAction(payload: {
     return {
       ok: false as const,
       error: "Unable to reach the server for Google sign-in.",
+    };
+  }
+
+  if (data.status === "mfa_required") {
+    return {
+      ok: false as const,
+      mfaRequired: true as const,
+      mfaToken: data.mfaToken,
+      error: "Enter your authenticator or recovery code to complete Google sign-in.",
     };
   }
 
@@ -298,7 +326,7 @@ export async function resendRegisterOtpAction(data: {
   }
 }
 
-export async function verifyRegisterOtpAction(data: { email: string; otp: string }) {
+export async function verifyRegisterOtpAction(data: { email: string; otp: string; challengeId: string }) {
   let result: Awaited<ReturnType<typeof verifyRegisterOtp>>;
   try {
     result = await verifyRegisterOtp(data);
@@ -470,7 +498,7 @@ export async function verifyForgotPasswordOtpAction(data: {
   redirect("/center-admin/reset-password");
 }
 
-export async function resetCenterPasswordAction(data: { newPassword: string }) {
+export async function resetCenterPasswordAction(data: { newPassword: string; confirmPassword:string; factor:string }) {
   const store = await cookies();
   const raw = store.get(centerResetCookie)?.value;
   let parsed: { email?: string; token?: string } | null = null;
@@ -494,6 +522,8 @@ export async function resetCenterPasswordAction(data: { newPassword: string }) {
       email: parsed.email,
       resetToken: parsed.token,
       newPassword: data.newPassword,
+      confirmPassword:data.confirmPassword,
+      factor:data.factor,
     });
     if (!res.ok) return res;
   } catch {

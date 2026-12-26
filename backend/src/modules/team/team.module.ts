@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { OnboardingModule } from '../onboarding/onboarding.module';
 import { TeamController } from './team.controller';
 import { TeamService } from './team.service';
 
 @Module({
+  imports: [OnboardingModule],
   controllers: [TeamController],
   providers: [TeamService],
   exports: [TeamService],
